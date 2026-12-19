@@ -11,9 +11,12 @@ from .domain.geo import simplify
 from .domain.recommendation import recommend, score_route
 from .domain.risk import assess
 from .serializers import TripRequestSerializer
+from .services.geocoding import GeocodingError, search_places
 from .services.routing import NoRouteFound, RoutingError, get_routes
 from .services.weather import WeatherError, hourly_weather, weather_at
 
+MIN_QUERY_LENGTH = 2
+MAX_QUERY_LENGTH = 200
 HEATMAP_HOURS = 48
 # About 33 m: invisible on the map, and cuts each route from ~11,000 points to ~1,000.
 LINE_TOLERANCE_DEG = 0.0003
@@ -39,6 +42,23 @@ class TripError(Exception):
 @api_view(['GET'])
 def health(request):
     return Response({'status': 'ok'})
+
+
+@api_view(['GET'])
+def geocode(request):
+    query = request.query_params.get('q', '').strip()
+    if not MIN_QUERY_LENGTH <= len(query) <= MAX_QUERY_LENGTH:
+        return Response(
+            {'error': f'Enter between {MIN_QUERY_LENGTH} and {MAX_QUERY_LENGTH} characters.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        places = search_places(query)
+    except GeocodingError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+    return Response({'results': [p.to_dict() for p in places]})
 
 
 @api_view(['POST'])

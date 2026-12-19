@@ -135,6 +135,10 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Frontend origins allowed to call the API
 CORS_ALLOWED_ORIGINS = os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:5173').split(',')
 
+# Limit place search to North America (min lon, min lat, max lon, max lat).
+# Trucks can't drive across oceans, and the brief uses US units (mph, lb).
+GEOCODING_BBOX = os.getenv('GEOCODING_BBOX', '-170,14,-50,72')
+
 # Routing server (free public Valhalla instance, truck profile, no API key)
 VALHALLA_URL = os.getenv('VALHALLA_URL', 'https://valhalla1.openstreetmap.de/route')
 
