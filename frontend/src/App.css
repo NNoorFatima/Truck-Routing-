@@ -41,8 +41,14 @@
 }
 
 .map-area {
+  position: relative;
+  min-width: 0;
+}
+
+.map-loading {
   display: grid;
   place-items: center;
+  height: 100%;
   color: var(--text-muted);
 }
 

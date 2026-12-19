@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest'
+
+import { route } from '../../test/fixtures'
+import { RISK_COLORS, UNKNOWN_COLOR } from '../../utils/risk'
+import { boundsOf, checkpointPoints, riskSegments, routeLines } from './mapData'
+
+describe('routeLines', () => {
+  it('turns [lat, lon] into GeoJSON [lon, lat]', () => {
+    const lines = routeLines([route(0), route(1)])
+    expect(lines.features).toHaveLength(2)
+    expect(lines.features[1].properties).toEqual({ index: 1, recommended: false })
+    expect(lines.features[0].geometry.coordinates[0]).toEqual([-100, 40])
+  })
+})
+
+describe('riskSegments', () => {
+  it('colours each stretch by its checkpoint and merges neighbours with the same level', () => {
+    const { features } = riskSegments(route())
+    expect(features.map((f) => f.properties.level)).toEqual(['Low', 'High', 'Low'])
+    expect(features[1].properties.color).toBe(RISK_COLORS.High)
+  })
+
+  it('puts the High stretch between miles 37.5 and 62.5', () => {
+    const high = riskSegments(route()).features[1].geometry.coordinates
+    const startMile = (high[0][0] + 100) / 0.018856
+    const endMile = (high[high.length - 1][0] + 100) / 0.018856
+    expect(startMile).toBeCloseTo(37.5, 0)
+    expect(endMile).toBeCloseTo(62.5, 0)
+  })
+
+  it('pieces join up end to end, with no gaps', () => {
+    const { features } = riskSegments(route())
+    for (let i = 1; i < features.length; i++) {
+      const previous = features[i - 1].geometry.coordinates
+      expect(features[i].geometry.coordinates[0]).toEqual(previous[previous.length - 1])
+    }
+  })
+
+  it('shows stretches without a forecast in grey', () => {
+    const { features } = riskSegments(route(0, ['Low', null, null, 'Low', 'Low']))
+    expect(features.map((f) => f.properties.level)).toEqual(['Low', 'Unknown', 'Low'])
+    expect(features[1].properties.color).toBe(UNKNOWN_COLOR)
+  })
+
+  it('scales mile marks when the drawn line is shorter than the road', () => {
+    // Same line, but the road is 200 miles: the High stretch moves to the same place on the line.
+    const long = { ...route(), distance_miles: 200 }
+    long.checkpoints = long.checkpoints.map((c) => ({
+      ...c, mile: c.mile * 2, covers_from_mile: c.covers_from_mile * 2, covers_to_mile: c.covers_to_mile * 2,
+    }))
+    const high = riskSegments(long).features[1].geometry.coordinates
+    expect((high[0][0] + 100) / 0.018856).toBeCloseTo(37.5, 0)
+  })
+})
+
+describe('checkpointPoints', () => {
+  it('keeps the route and position so a click can find the checkpoint', () => {
+    const points = checkpointPoints(route(2))
+    expect(points.features).toHaveLength(5)
+    expect(points.features[2].properties).toEqual({ route: 2, checkpoint: 2, color: RISK_COLORS.High })
+  })
+})
+
+describe('boundsOf', () => {
+  it('covers every route', () => {
+    const north = { ...route(1), geometry: [[45, -90], [46, -89]] as [number, number][] }
+    expect(boundsOf([route(0), north])).toEqual([[-100, 40], [-89, 46]])
+  })
+
+  it('is null with nothing to show', () => {
+    expect(boundsOf([])).toBeNull()
+  })
+})

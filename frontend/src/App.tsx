@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 
 import { ApiError } from './api/client'
 import { planTrip } from './api/trips'
@@ -6,8 +6,12 @@ import { TripForm } from './features/trip-form/TripForm'
 import type { PlanResponse, TripRequest } from './types/trip'
 import './App.css'
 
+// The map library is large; loading it separately lets the form appear at once.
+const TripMap = lazy(() => import('./features/map/TripMap'))
+
 export default function App() {
   const [plan, setPlan] = useState<PlanResponse | null>(null)
+  const [selected, setSelected] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ApiError | null>(null)
   const pending = useRef<AbortController | null>(null)
@@ -21,7 +25,9 @@ export default function App() {
     setBusy(true)
     setError(null)
     try {
-      setPlan(await planTrip(trip, controller.signal))
+      const result = await planTrip(trip, controller.signal)
+      setPlan(result)
+      setSelected(result.recommendation.best_route_index)
     } catch (err) {
       if (controller.signal.aborted) return
       setPlan(null)
@@ -49,12 +55,15 @@ export default function App() {
         {plan && (
           <p className="result-summary" role="status">
             {plan.routes.length} routes found. Recommended: route {plan.recommendation.best_route_index + 1}.
+            {plan.routes.length > 1 && ' Click a grey line on the map to see that route.'}
           </p>
         )}
       </aside>
 
       <main className="map-area">
-        <p>The map appears here (next module).</p>
+        <Suspense fallback={<p className="map-loading">Loading map…</p>}>
+          <TripMap routes={plan?.routes ?? null} selected={selected} onSelectRoute={setSelected} />
+        </Suspense>
       </main>
     </div>
   )
