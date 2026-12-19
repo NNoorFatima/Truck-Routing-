@@ -63,6 +63,19 @@ class GetRoutesTests(SimpleTestCase):
         self.assertEqual([r.duration_seconds for r in routes], [4000, 5000, 6000])
         self.assertEqual([r.index for r in routes], [0, 1, 2])
 
+    def test_trip_key_names_the_routes_not_just_the_request(self, mock_post, _decode):
+        # Map lines are cached under the trip key: different routes for the same trip need a new key.
+        maneuvers = [{'begin_shape_index': 0, 'end_shape_index': 2, 'time': 100}]
+        mock_post.return_value = valhalla_reply(200, {'trip': trip(5000, 100, maneuvers)})
+        first = get_routes((30.0, -97.0), (32.0, -97.0))[0].trip_key
+
+        cache.clear()  # the routes expire...
+        mock_post.return_value = valhalla_reply(200, {'trip': trip(5200, 104, maneuvers)})  # ...and come back different
+        second = get_routes((30.0, -97.0), (32.0, -97.0))[0].trip_key
+
+        self.assertNotEqual(first, second)
+        self.assertEqual(first.split(':')[0], second.split(':')[0])  # same request part
+
     def test_no_path_raises_no_route_found(self, mock_post, _decode):
         mock_post.return_value = valhalla_reply(400, {'error': 'No path could be found for input'})
         with self.assertRaisesMessage(NoRouteFound, 'No truck route connects these places'):

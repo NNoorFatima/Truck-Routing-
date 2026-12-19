@@ -41,6 +41,22 @@ class ScoreRouteTests(SimpleTestCase):
 
 
 class RecommendTests(SimpleTestCase):
+    def test_missing_forecast_never_makes_a_route_look_safest(self):
+        # Route 1 is almost all unscored; it must not win on a "perfect" average.
+        scored = make_score(0, low=0, moderate=100)
+        unscored = make_score(1, low=1, unknown=99)
+        result = recommend([scored, unscored])
+        self.assertEqual(result.best_index, 0)
+        self.assertEqual(result.reasons, ['Beats route 2: fewer miles without a forecast (0 mi vs 99 mi).'])
+
+    def test_known_danger_still_ranks_before_missing_data(self):
+        result = recommend([make_score(0, severe=10), make_score(1, unknown=50)])
+        self.assertEqual(result.best_index, 1)
+
+    def test_reason_shows_a_decimal_when_whole_miles_would_look_equal(self):
+        result = recommend([make_score(0, severe=12.34), make_score(1, severe=12.46)])
+        self.assertEqual(result.reasons, ['Beats route 2: fewer severe miles (12.3 mi vs 12.5 mi).'])
+
     def test_fewest_severe_miles_wins_over_time(self):
         result = recommend([make_score(0, hours=8, severe=20), make_score(1, hours=12, severe=5)])
         self.assertEqual(result.ranking, [1, 0])

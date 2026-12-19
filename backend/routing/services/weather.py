@@ -12,6 +12,8 @@ CACHE_SECONDS = 30 * 60   # forecasts update about every hour
 BATCH_SIZE = 100          # locations per request, keeps the URL a safe length
 COORD_DECIMALS = 2        # about 1 km; nearby points share one forecast
 HOURLY_FIELDS = ['wind_speed_10m', 'wind_gusts_10m', 'rain', 'showers', 'snowfall']
+# Risk needs only these. Gusts and showers are extras, so a gap in them must not hide the hour.
+REQUIRED_FIELDS = ['wind_speed_10m', 'rain', 'snowfall']
 
 
 class WeatherError(Exception):
@@ -88,8 +90,8 @@ def _sample(forecast, when):
     return WeatherSample(
         time=nearest,
         wind_mph=wind['wind_speed_10m'],
-        gust_mph=wind['wind_gusts_10m'],
-        rain_in_hr=round(precip['rain'] + precip['showers'], 3),
+        gust_mph=wind['wind_gusts_10m'] if wind['wind_gusts_10m'] is not None else wind['wind_speed_10m'],
+        rain_in_hr=round(precip['rain'] + (precip['showers'] or 0), 3),
         snow_in_hr=precip['snowfall'],
     )
 
@@ -149,7 +151,7 @@ def _by_hour(hourly):
     table = {}
     for i, stamp in enumerate(hourly['time']):
         row = {field: hourly[field][i] for field in HOURLY_FIELDS}
-        if any(value is None for value in row.values()):
+        if any(row[field] is None for field in REQUIRED_FIELDS):
             continue
         hour = datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc)
         table[hour] = row
@@ -170,8 +172,11 @@ def _cache_key(loc, start, end):
 
 def _plain_reason(reason):
     """Open-Meteo's error reason in words a driver understands."""
-    if 'limit' in reason.lower():
+    text = reason.lower()
+    if 'limit' in text:
         # e.g. "Minutely API request limit exceeded. Please try again in one minute."
         return 'The weather service is busy (free usage limit reached). Please try again in a minute.'
-    # e.g. "Parameter 'start_hour' is out of allowed range ..."
-    return 'No weather forecast is available for this departure time. Try a departure within the next 7 days.'
+    if 'start_hour' in text or 'end_hour' in text:
+        # e.g. "Parameter 'start_hour' is out of allowed range ..."
+        return 'No weather forecast is available for this departure time. Try a departure within the next 7 days.'
+    return 'Weather forecast is unavailable right now.'

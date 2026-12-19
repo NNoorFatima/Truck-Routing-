@@ -53,6 +53,19 @@ class WeatherAtTests(SimpleTestCase):
         self.assertEqual(sample.snow_in_hr, 0.0)
         self.assertEqual(sample.time, datetime(2026, 12, 18, 15, tzinfo=UTC))
 
+    def test_gap_in_gusts_or_showers_keeps_the_hour(self, mock_get):
+        # Risk needs only wind, rain and snow; a missing extra must not hide the whole hour.
+        mock_get.return_value = reply(hourly(14, [(10, None, 0.0, None, 0.0), (20, None, 0.2, None, 0.0)]))
+        [sample] = weather_at([(32.78, -96.80, datetime(2026, 12, 18, 14, 40, tzinfo=UTC))])
+        self.assertEqual(sample.wind_mph, 20)
+        self.assertEqual(sample.gust_mph, 20)  # no gust reading: use the wind itself
+        self.assertEqual(sample.rain_in_hr, 0.2)
+
+    def test_gap_in_wind_still_means_no_forecast(self, mock_get):
+        mock_get.return_value = reply(hourly(14, [(None, 15, 0.0, 0.0, 0.0), (None, 30, 0.1, 0.0, 0.0)]))
+        [sample] = weather_at([(32.78, -96.80, datetime(2026, 12, 18, 14, 40, tzinfo=UTC))])
+        self.assertIsNone(sample)
+
     def test_local_time_zone_is_handled(self, mock_get):
         mock_get.return_value = reply(hourly(14, [(10, 15, 0, 0, 0), (20, 30, 0, 0, 0)]))
         central = datetime.fromisoformat('2026-12-18T08:10:00-06:00')  # 14:10 UTC
@@ -106,6 +119,11 @@ class WeatherAtTests(SimpleTestCase):
             {'error': True, 'reason': 'Minutely API request limit exceeded. Please try again in one minute.'}, 429)
         with self.assertRaisesMessage(WeatherError, 'Please try again in a minute.'):
             weather_at([(10.0, -100.0, datetime(2027, 6, 2, tzinfo=UTC))])
+
+    def test_other_refusals_do_not_blame_the_departure(self, mock_get):
+        mock_get.return_value = reply({'error': True, 'reason': 'Latitude must be in range of -90 to 90'}, 400)
+        with self.assertRaisesMessage(WeatherError, 'Weather forecast is unavailable right now.'):
+            weather_at([(11.0, -101.0, datetime(2027, 6, 3, tzinfo=UTC))])
 
     def test_network_failure_raises(self, mock_get):
         mock_get.side_effect = requests.Timeout()

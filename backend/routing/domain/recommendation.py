@@ -35,6 +35,8 @@ class RouteScore:
             round(self.no_travel_miles, MILES_DECIMALS),
             round(self.severe_miles, MILES_DECIMALS),
             round(self.high_miles, MILES_DECIMALS),
+            # Not in the brief: without this, a route with no forecast would score as perfectly safe.
+            round(self.unknown_miles, MILES_DECIMALS),
             round(self.average_risk, SCORE_DECIMALS),
             self.duration_seconds,
         )
@@ -99,14 +101,21 @@ def recommend(scores):
     )
 
 
-# Each rule: how to describe it, and how to show a route's value for it.
+# Each rule, in the order of sort_key: how to describe it and how to show a route's value.
+# The value is taken from the sort key and shown with as many decimals as were compared.
 RULES = [
-    ('Fewer No Travel miles', lambda s: f'{s.no_travel_miles:.0f} mi'),
-    ('Fewer Severe miles', lambda s: f'{s.severe_miles:.0f} mi'),
-    ('Fewer High miles', lambda s: f'{s.high_miles:.0f} mi'),
-    ('Lower average risk', lambda s: f'{s.average_risk:.2f}'),
-    ('Shorter travel time', lambda s: _hours_minutes(s.duration_seconds)),
+    ('Fewer No Travel miles', lambda v: _miles(v)),
+    ('Fewer Severe miles', lambda v: _miles(v)),
+    ('Fewer High miles', lambda v: _miles(v)),
+    ('Fewer miles without a forecast', lambda v: _miles(v)),
+    ('Lower average risk', lambda v: f'{v:.2f}'),
+    ('Shorter travel time', lambda v: _hours_minutes(v)),
 ]
+
+
+def _miles(value):
+    # Whole miles read best; keep the decimal only when it is what tells two routes apart.
+    return f'{value:.0f} mi' if value == round(value) else f'{value:.1f} mi'
 
 
 def _reasons(best, others):
@@ -119,7 +128,7 @@ def _reasons(best, others):
         for (text, show), a, b in zip(RULES, best.sort_key(), other.sort_key()):
             if a != b:
                 reasons.append(f'Beats route {other.route_index + 1}: '
-                               f'{text.lower()} ({show(best)} vs {show(other)}).')
+                               f'{text.lower()} ({show(a)} vs {show(b)}).')
                 break
         else:
             reasons.append(f'Ties with route {other.route_index + 1} on every rule.')

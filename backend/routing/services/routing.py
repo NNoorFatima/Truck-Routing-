@@ -62,9 +62,14 @@ def get_routes(origin, destination):
         trips = [data['trip']] + [alt['trip'] for alt in data.get('alternates', [])]
         routes = [_build_route(trip) for trip in trips[:ROUTE_COUNT]]
         routes.sort(key=lambda r: r.duration_seconds)
+        # Lines and heatmap grids are cached under this key, so it names these exact routes,
+        # not just the request: new routes for the same trip must not reuse old shapes.
+        shapes = json.dumps([[r.distance_miles, r.duration_seconds, r.points[0], r.points[-1], len(r.points)]
+                             for r in routes])
+        trip_key = f'{digest}:{hashlib.sha1(shapes.encode()).hexdigest()[:12]}'
         for i, route in enumerate(routes):
             route.index = i
-            route.trip_key = digest
+            route.trip_key = trip_key
         cache.set(cache_key, routes, CACHE_SECONDS)
     return routes
 
