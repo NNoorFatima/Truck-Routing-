@@ -25,7 +25,7 @@
 .risk-legend {
   position: absolute;
   left: 12px;
-  bottom: 28px;
+  top: 12px;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
@@ -33,7 +33,7 @@
   margin: 0;
   padding: 8px 10px;
   list-style: none;
-  background: rgb(255 255 255 / 0.92);
+  background: rgb(255 253 248 / 0.94);
   border-radius: 8px;
   box-shadow: var(--shadow);
   font-size: 12px;
@@ -105,4 +105,40 @@
 .popup-note {
   font-size: 12px;
   color: var(--text-muted);
+}
+
+/* Start and destination pins: teal ring for the start, solid teal with a beige ring for the destination */
+.place-marker {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 4px solid var(--brand);
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+}
+
+.place-marker.end {
+  border-color: var(--sand);
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--brand), var(--shadow-sm);
+}
+
+.truck-marker {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--brand);
+  box-shadow: var(--shadow);
+  font-size: 17px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.maplibregl-popup-content {
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 12px 14px;
 }

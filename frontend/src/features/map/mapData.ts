@@ -55,10 +55,7 @@ export function routeLines(routes: Route[]): FeatureCollection<LineString, Route
  */
 export function riskSegments(route: Route): FeatureCollection<LineString, SegmentProps> {
   const line = route.geometry
-  const cum = [0]
-  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + miles(line[i - 1], line[i]))
-  const scale = cum[cum.length - 1] > 0 ? route.distance_miles / cum[cum.length - 1] : 0
-  const along = cum.map((m) => m * scale)
+  const along = milesAlong(route)
 
   const features: Feature<LineString, SegmentProps>[] = []
   for (const checkpoint of route.checkpoints) {
@@ -78,6 +75,45 @@ export function riskSegments(route: Route): FeatureCollection<LineString, Segmen
     }
   }
   return { type: 'FeatureCollection', features }
+}
+
+// Road miles at each point of the drawn line. Cached per route: the truck marker asks on every slider step.
+const alongCache = new WeakMap<Route, number[]>()
+
+function milesAlong(route: Route): number[] {
+  const cached = alongCache.get(route)
+  if (cached) return cached
+  const line = route.geometry
+  const cum = [0]
+  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + miles(line[i - 1], line[i]))
+  const scale = cum[cum.length - 1] > 0 ? route.distance_miles / cum[cum.length - 1] : 0
+  const along = cum.map((m) => m * scale)
+  alongCache.set(route, along)
+  return along
+}
+
+/**
+ * Where the truck is at a given time, as [lon, lat], using the checkpoint ETAs.
+ * Before departure it waits at the start; after arrival it stays at the destination.
+ */
+export function truckPosition(route: Route, time: number): Position | null {
+  const points = route.checkpoints
+  if (route.geometry.length === 0 || points.length === 0) return null
+  let mile = points[points.length - 1].mile
+  for (let i = 0; i < points.length; i++) {
+    const eta = Date.parse(points[i].eta)
+    if (time <= eta) {
+      if (i === 0) {
+        mile = points[0].mile
+      } else {
+        const before = Date.parse(points[i - 1].eta)
+        const t = eta > before ? (time - before) / (eta - before) : 1
+        mile = points[i - 1].mile + (points[i].mile - points[i - 1].mile) * t
+      }
+      break
+    }
+  }
+  return toPosition(pointAt(route.geometry, milesAlong(route), mile))
 }
 
 // The part of the line between two mile marks, with exact end points.

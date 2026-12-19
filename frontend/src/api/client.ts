@@ -20,6 +20,11 @@ export class ApiError extends Error {
     this.fields = fields
   }
 
+  /** Worth trying again as is: no connection, a timeout, or a busy or failing server. */
+  get retryable(): boolean {
+    return this.status === 0 || this.status === 429 || this.status >= 500
+  }
+
   /** The first message for a form field, e.g. fieldMessage('load_lb'), or undefined. */
   fieldMessage(field: string): string | undefined {
     return firstMessage(this.fields[field])
@@ -56,10 +61,22 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   const data = await readJson(response)
   if (!response.ok) {
-    const message = typeof data?.error === 'string' ? data.error : `Request failed (${response.status}).`
+    // The backend always explains itself; anything else (a proxy, a crashed server) gets a plain message.
+    const message = typeof data?.error === 'string' ? data.error : fallbackMessage(response.status)
     throw new ApiError(message, response.status, isFieldErrors(data?.fields) ? data.fields : {})
   }
   return data as T
+}
+
+export function fallbackMessage(status: number): string {
+  if (status === 502 || status === 503 || status === 504) {
+    return "The app's server isn't responding. It may be restarting. Please try again in a moment."
+  }
+  if (status === 429) return 'Too many requests right now. Please wait a minute and try again.'
+  if (status >= 500) return 'Something went wrong on our side. Please try again.'
+  if (status === 404) return 'This part of the app could not be found. Please reload the page.'
+  if (status === 400) return 'Please check the trip details and try again.'
+  return `Something went wrong (error ${status}). Please try again.`
 }
 
 async function readJson(response: Response): Promise<Record<string, unknown> | null> {

@@ -1,62 +1,206 @@
 .app {
   display: grid;
-  grid-template-columns: minmax(320px, 400px) 1fr;
+  grid-template-columns: minmax(340px, 420px) 1fr;
   height: 100%;
 }
 
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 20px;
-  background: var(--surface);
+  min-height: 0;
+  background: var(--bg);
   border-right: 1px solid var(--border);
-  overflow-y: auto;
 }
 
-.app-header h1 {
-  font-size: 20px;
+/* Teal header with the beige route mark */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--brand);
+  color: #fff;
 }
 
-.app-header p {
-  margin-top: 4px;
+.brand h1 {
+  font-size: 18px;
+  letter-spacing: 0.01em;
+}
+
+.brand p {
   font-size: 13px;
+  color: var(--on-brand-muted);
+}
+
+.brand-mark {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--brand-mid) url('/favicon.svg') center / cover no-repeat;
+}
+
+.brand-mark.large {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+}
+
+.sidebar-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.panel {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panel-head h2 {
+  font-size: 16px;
+  color: var(--brand);
+}
+
+.results {
+  display: grid;
+  gap: 14px;
+}
+
+.how-it-works {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  font-size: 14px;
   color: var(--text-muted);
 }
 
-.banner {
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 14px;
+.how-it-works li {
+  position: relative;
+  padding-left: 38px;
+  counter-increment: step;
 }
 
-.banner.error {
-  background: var(--danger-soft);
-  color: var(--danger);
+.how-it-works li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -2px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
 }
 
-.result-summary {
-  font-size: 14px;
-  color: var(--text-muted);
+.how-it-works strong {
+  color: var(--text);
 }
 
+/* Map side */
 .map-area {
   position: relative;
   min-width: 0;
+  overflow: hidden;
 }
 
-.map-loading {
+.map-overlay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 18px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.map-empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
   display: grid;
-  place-items: center;
-  height: 100%;
+  justify-items: center;
+  gap: 8px;
+  max-width: 340px;
+  padding: 24px 28px;
+  border-radius: 14px;
+  background: rgb(255 253 248 / 0.95);
+  box-shadow: var(--shadow);
+  text-align: center;
+  pointer-events: none;
+}
+
+.map-empty h2 {
+  font-size: 18px;
+  color: var(--brand);
+}
+
+.map-empty p {
+  font-size: 14px;
   color: var(--text-muted);
 }
 
-/* Phones: form on top, map below. */
+.spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 3px solid var(--brand-soft);
+  border-top-color: var(--action);
+  animation: spin 0.8s linear infinite;
+}
+
+.spinner.small {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Phones: sidebar on top, map below. */
 @media (max-width: 760px) {
   .app {
     grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(360px, 1fr);
+    grid-template-rows: auto minmax(480px, 70vh);
     height: auto;
     min-height: 100%;
   }
@@ -64,5 +208,9 @@
   .sidebar {
     border-right: 0;
     border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar-body {
+    overflow: visible;
   }
 }

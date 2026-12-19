@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { route } from '../../test/fixtures'
 import { RISK_COLORS, UNKNOWN_COLOR } from '../../utils/risk'
-import { boundsOf, checkpointPoints, riskSegments, routeLines } from './mapData'
+import { boundsOf, checkpointPoints, riskSegments, routeLines, truckPosition } from './mapData'
 
 describe('routeLines', () => {
   it('turns [lat, lon] into GeoJSON [lon, lat]', () => {
@@ -69,5 +69,33 @@ describe('boundsOf', () => {
 
   it('is null with nothing to show', () => {
     expect(boundsOf([])).toBeNull()
+  })
+})
+
+describe('truckPosition', () => {
+  // Checkpoints every 25 miles, one hour apart, from 14:00 UTC.
+  const timed = route()
+  timed.checkpoints = timed.checkpoints.map((c, i) => ({ ...c, eta: new Date(Date.UTC(2026, 11, 20, 14 + i)).toISOString() }))
+  const at = (h: number, m = 0) => Date.UTC(2026, 11, 20, h, m)
+  const mileOf = (p: number[] | null) => (p![0] + 100) / 0.018856
+
+  it('waits at the start before departure', () => {
+    expect(mileOf(truckPosition(timed, at(12)))).toBeCloseTo(0, 1)
+  })
+
+  it('is between checkpoints part way through an hour', () => {
+    expect(mileOf(truckPosition(timed, at(15, 30)))).toBeCloseTo(37.5, 0)
+  })
+
+  it('is on a checkpoint exactly at its ETA', () => {
+    expect(mileOf(truckPosition(timed, at(16)))).toBeCloseTo(50, 0)
+  })
+
+  it('stays at the destination after arrival', () => {
+    expect(mileOf(truckPosition(timed, at(23)))).toBeCloseTo(100, 0)
+  })
+
+  it('returns [lon, lat]', () => {
+    expect(truckPosition(timed, at(14))![1]).toBe(40)
   })
 })

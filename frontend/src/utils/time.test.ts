@@ -13,6 +13,13 @@ describe('localInputToIso', () => {
     expect(localInputToIso('2026-07-01T08:00')).toBe('2026-07-01T08:00:00-05:00')
   })
 
+  it('in the hour skipped when clocks go forward, sends the time the browser moved it to', () => {
+    // 2:30 AM on 8 March 2026 does not exist in Chicago; the browser reads it as 3:30 AM CDT.
+    const iso = localInputToIso('2026-03-08T02:30')!
+    expect(iso).toBe('2026-03-08T03:30:00-05:00')
+    expect(new Date(iso).getTime()).toBe(new Date('2026-03-08T02:30').getTime())
+  })
+
   it('names the same moment as the local time', () => {
     const iso = localInputToIso('2026-12-20T08:00')!
     expect(new Date(iso).toISOString()).toBe('2026-12-20T14:00:00.000Z')

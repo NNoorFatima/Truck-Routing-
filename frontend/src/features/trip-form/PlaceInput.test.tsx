@@ -137,3 +137,25 @@ describe('PlaceInput', () => {
     expect(input).toHaveAccessibleDescription('Pick a destination from the list.')
   })
 })
+
+describe('PlaceInput errors', () => {
+  it('a failed search can be tried again from the list', async () => {
+    search.mockRejectedValueOnce(new ApiError("The app's server isn't responding.", 502))
+    search.mockResolvedValueOnce([RAWLINS_WY])
+    const { user, input } = setup()
+    await user.type(input, 'Rawlins')
+    expect(await screen.findByText("The app's server isn't responding.")).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('option')).toHaveTextContent(RAWLINS_WY.label)
+    expect(search).toHaveBeenCalledTimes(2)
+    expect(input).toHaveFocus() // the list stayed open while retrying
+  })
+
+  it('suggests how to narrow the search when a place is not found', async () => {
+    search.mockResolvedValue([])
+    const { user, input } = setup()
+    await user.type(input, 'Nowhereville')
+    expect(await screen.findByText(/No places found for "Nowhereville"/)).toHaveTextContent('add the region or country')
+  })
+})

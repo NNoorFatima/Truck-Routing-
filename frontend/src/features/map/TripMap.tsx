@@ -1,80 +1,108 @@
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './trip-map.css'
 
-import type { FeatureCollection } from 'geojson'
+import type { FeatureCollection, Position } from 'geojson'
 import * as maplibregl from 'maplibre-gl'
-import type { GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl'
+import type { FilterSpecification, GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl'
 import { useEffect, useRef, useState } from 'react'
 
-import type { Route } from '../../types/trip'
+import type { HeatmapResponse, Route } from '../../types/trip'
+import { cellSquares, frameAt, HEATMAP_MODES, type HeatmapMode } from '../heatmap/heatmapData'
 import { boundsOf, checkpointPoints, riskSegments, routeLines } from './mapData'
 import { checkpointPopup } from './popup'
 import { RiskLegend } from './RiskLegend'
 
 // Free vector map from OpenFreeMap: no key, no usage limit. Light, so risk colours stand out.
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/positron'
-const US_CENTER: [number, number] = [-98.5, 39.5]
-
+// Before a trip: the whole world, since trips can start anywhere.
+const WORLD_CENTER: [number, number] = [20, 25]
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
+
+export interface CheckpointFocus {
+  checkpoint: number
+  key: number // changes on every click, so clicking the same checkpoint again still flies there
+}
+
+export interface HeatmapLayer {
+  data: HeatmapResponse
+  mode: HeatmapMode
+  hour: number
+  visible: boolean
+}
 
 interface Props {
   routes: Route[] | null
   selected: number | null
+  hovered: number | null
   onSelectRoute: (index: number) => void
+  onHoverRoute: (index: number | null) => void
+  focus: CheckpointFocus | null
+  heatmap: HeatmapLayer | null
+  truck: Position | null
 }
 
-export default function TripMap({ routes, selected, onSelectRoute }: Props) {
+export default function TripMap(props: Props) {
+  const { routes, selected, hovered, focus, heatmap, truck } = props
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const popupRef = useRef<maplibregl.Popup | null>(null)
+  const markersRef = useRef<maplibregl.Marker[]>([])
+  const truckRef = useRef<maplibregl.Marker | null>(null)
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
 
-  // The click handlers are set up once, so they read the latest props from here.
-  const latest = useRef({ routes, selected, onSelectRoute })
+  // The map's event handlers are set up once, so they read the latest props from here.
+  const latest = useRef(props)
   useEffect(() => {
-    latest.current = { routes, selected, onSelectRoute }
+    latest.current = props
   })
+
+  function openPopup(map: MapLibreMap, route: Route, index: number) {
+    const checkpoint = route.checkpoints[index]
+    if (!checkpoint) return
+    popupRef.current?.remove()
+    popupRef.current = new maplibregl.Popup({ maxWidth: '280px', offset: 10 })
+      .setLngLat([checkpoint.lon, checkpoint.lat])
+      .setDOMContent(checkpointPopup(checkpoint, index === route.checkpoints.length - 1))
+      .addTo(map)
+  }
 
   // Create the map once.
   useEffect(() => {
     if (!container.current) return
-    const map = new maplibregl.Map({
-      container: container.current,
-      style: MAP_STYLE,
-      center: US_CENTER,
-      zoom: 3.3,
-    })
+    const map = new maplibregl.Map({ container: container.current, style: MAP_STYLE, center: WORLD_CENTER, zoom: 1.4 })
     mapRef.current = map
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
 
+    // A failed tile while panning is normal; only a map that never finished loading has failed.
+    let loadedOnce = false
     map.on('load', () => {
+      loadedOnce = true
       addLayers(map)
       setReady(true)
     })
     map.on('error', () => {
-      if (!map.loaded()) setFailed(true)
+      if (!loadedOnce) setFailed(true)
     })
 
     map.on('click', (event: MapMouseEvent) => {
+      const { routes: current, selected: chosen, onSelectRoute } = latest.current
+      if (!current) return
       const [point] = map.queryRenderedFeatures(event.point, { layers: ['checkpoints'] })
-      const { routes: current, selected: chosen, onSelectRoute: select } = latest.current
-      if (point && current) {
+      if (point) {
         const route = current.find((r) => r.index === point.properties.route)
-        const index = Number(point.properties.checkpoint)
-        const checkpoint = route?.checkpoints[index]
-        if (route && checkpoint) {
-          popupRef.current?.remove()
-          popupRef.current = new maplibregl.Popup({ maxWidth: '280px', offset: 10 })
-            .setLngLat([checkpoint.lon, checkpoint.lat])
-            .setDOMContent(checkpointPopup(checkpoint, index === route.checkpoints.length - 1))
-            .addTo(map)
-        }
+        if (route) openPopup(map, route, Number(point.properties.checkpoint))
         return
       }
       const [line] = map.queryRenderedFeatures(event.point, { layers: ['route-hit'] })
-      if (line && line.properties.index !== chosen) select(Number(line.properties.index))
+      if (line && line.properties.index !== chosen) onSelectRoute(Number(line.properties.index))
     })
+
+    map.on('mousemove', 'route-hit', (event: maplibregl.MapLayerMouseEvent) => {
+      const index = event.features?.[0]?.properties.index
+      if (index !== undefined && index !== latest.current.hovered) latest.current.onHoverRoute(Number(index))
+    })
+    map.on('mouseleave', 'route-hit', () => latest.current.onHoverRoute(null))
 
     for (const layer of ['checkpoints', 'route-hit']) {
       map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer' })
@@ -87,27 +115,110 @@ export default function TripMap({ routes, selected, onSelectRoute }: Props) {
     }
   }, [])
 
-  // Redraw lines and checkpoints when the trip or the chosen route changes.
+  // Lines, risk colours and checkpoints for the trip and the chosen route.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !ready) return
     const chosen = routes?.find((r) => r.index === selected) ?? null
+    popupRef.current?.remove() // its checkpoint may not be on the newly chosen route
     source(map, 'routes').setData(routes ? routeLines(routes) : EMPTY)
     source(map, 'segments').setData(chosen ? riskSegments(chosen) : EMPTY)
     source(map, 'checkpoints').setData(chosen ? checkpointPoints(chosen) : EMPTY)
-    const highlight = ['==', ['get', 'index'], selected ?? -1]
-    map.setFilter('routes-other', ['!', highlight] as maplibregl.FilterSpecification)
-    map.setFilter('selected-casing', highlight as maplibregl.FilterSpecification)
+    const isChosen = ['==', ['get', 'index'], selected ?? -1]
+    map.setFilter('routes-other', ['!', isChosen] as FilterSpecification)
+    map.setFilter('selected-casing', isChosen as FilterSpecification)
   }, [ready, routes, selected])
 
-  // Zoom to a new trip (not when only the chosen route changes, so the view stays put).
+  // Hovering a route card (or a line) draws that route darker, on top of the grey ones.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready) return
+    const show = hovered !== null && hovered !== selected ? hovered : -1
+    map.setFilter('routes-hover', ['==', ['get', 'index'], show] as FilterSpecification)
+  }, [ready, hovered, selected])
+
+  // A new trip: zoom to it and put down start and destination markers.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !ready) return
     popupRef.current?.remove()
+    for (const marker of markersRef.current) marker.remove()
+    markersRef.current = []
     const bounds = routes && boundsOf(routes)
-    if (bounds) map.fitBounds(bounds, { padding: 60, maxZoom: 10, duration: 700 })
+    if (!routes || !bounds) return
+
+    map.fitBounds(bounds, { padding: { top: 60, bottom: 200, left: 60, right: 60 }, maxZoom: 10, duration: 700 })
+    const line = routes[0].geometry
+    const ends: [string, [number, number] | undefined][] = [['start', line[0]], ['end', line[line.length - 1]]]
+    for (const [kind, point] of ends) {
+      if (!point) continue
+      const element = document.createElement('div')
+      element.className = `place-marker ${kind}`
+      element.setAttribute('aria-label', kind === 'start' ? 'Start' : 'Destination')
+      markersRef.current.push(new maplibregl.Marker({ element }).setLngLat([point[1], point[0]]).addTo(map))
+    }
   }, [ready, routes])
+
+  // Clicking a checkpoint in the list: fly there and open its details.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready || !focus) return
+    const route = latest.current.routes?.find((r) => r.index === latest.current.selected)
+    const checkpoint = route?.checkpoints[focus.checkpoint]
+    if (!route || !checkpoint) return
+    map.flyTo({ center: [checkpoint.lon, checkpoint.lat], zoom: Math.max(map.getZoom(), 8), duration: 800 })
+    openPopup(map, route, focus.checkpoint)
+  }, [ready, focus])
+
+  // Heatmap squares: rebuilt only for a new grid.
+  const data = heatmap?.data ?? null
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready) return
+    source(map, 'heat').setData(data ? cellSquares(data) : EMPTY)
+  }, [ready, data])
+
+  // Colours for the chosen weather layer.
+  const mode = heatmap?.mode ?? 'risk'
+  const visible = heatmap?.visible ?? false
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready) return
+    map.setPaintProperty('heat', 'fill-color', HEATMAP_MODES[mode].color)
+    map.setPaintProperty('heat', 'fill-opacity', HEATMAP_MODES[mode].opacity)
+    map.setLayoutProperty('heat', 'visibility', visible ? 'visible' : 'none')
+  }, [ready, mode, visible])
+
+  // Moving the slider: only each square's value changes, so the GPU redraws without rebuilding shapes.
+  const hour = heatmap?.hour ?? 0
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready || !data || !visible) return
+    const values = frameAt(data, mode, hour)
+    for (let i = 0; i < values.length; i++) {
+      map.setFeatureState({ source: 'heat', id: i }, { value: values[i] ?? -1 })
+    }
+  }, [ready, data, mode, hour, visible])
+
+  // The truck at the slider's hour.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready) return
+    if (!truck) {
+      truckRef.current?.remove()
+      truckRef.current = null
+      return
+    }
+    if (!truckRef.current) {
+      const element = document.createElement('div')
+      element.className = 'truck-marker'
+      element.title = 'Where the truck will be at this time'
+      element.textContent = '🚚'
+      truckRef.current = new maplibregl.Marker({ element }).setLngLat(truck as [number, number]).addTo(map)
+    } else {
+      truckRef.current.setLngLat(truck as [number, number])
+    }
+  }, [ready, truck])
 
   return (
     <div className="trip-map">
@@ -122,35 +233,52 @@ function source(map: MapLibreMap, id: string): GeoJSONSource {
   return map.getSource(id) as GeoJSONSource
 }
 
-// Layers from bottom to top. The heatmap will slot in under 'routes-other'.
+// Outlines are warm dark brown, not the brand teal, so the risk colours stay the only colours on the line.
+// Layers from bottom to top: weather squares, other routes, hovered route, chosen route, checkpoints.
 function addLayers(map: MapLibreMap) {
-  for (const id of ['routes', 'segments', 'checkpoints']) {
+  for (const id of ['heat', 'routes', 'segments', 'checkpoints']) {
     map.addSource(id, { type: 'geojson', data: EMPTY })
   }
+  const round = { 'line-cap': 'round', 'line-join': 'round' } as const
 
+  map.addLayer({
+    id: 'heat',
+    type: 'fill',
+    source: 'heat',
+    layout: { visibility: 'none' },
+    paint: { 'fill-color': HEATMAP_MODES.risk.color, 'fill-opacity': HEATMAP_MODES.risk.opacity, 'fill-antialias': false },
+  })
   map.addLayer({
     id: 'routes-other',
     type: 'line',
     source: 'routes',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#7b8794', 'line-width': 4, 'line-opacity': 0.75 },
+    layout: round,
+    paint: { 'line-color': '#958d7d', 'line-width': 4, 'line-opacity': 0.8 },
+  })
+  map.addLayer({
+    id: 'routes-hover',
+    type: 'line',
+    source: 'routes',
+    filter: ['==', ['get', 'index'], -1],
+    layout: round,
+    paint: { 'line-color': '#3a3226', 'line-width': 6 },
   })
   map.addLayer({
     id: 'selected-casing',
     type: 'line',
     source: 'routes',
     filter: ['==', ['get', 'index'], -1],
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#ffffff', 'line-width': 10 },
+    layout: round,
+    paint: { 'line-color': '#3a3226', 'line-width': 11 },
   })
   map.addLayer({
     id: 'selected-risk',
     type: 'line',
     source: 'segments',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    layout: round,
     paint: { 'line-color': ['get', 'color'], 'line-width': 6 },
   })
-  // Wide and invisible: makes the thin lines easy to click.
+  // Wide and invisible: makes the thin lines easy to hover and click.
   map.addLayer({
     id: 'route-hit',
     type: 'line',

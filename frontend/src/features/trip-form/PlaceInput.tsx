@@ -32,6 +32,7 @@ export function PlaceInput({ label, value, onChange, error, placeholder }: Props
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const [answer, setAnswer] = useState<Answer | null>(null)
+  const [attempt, setAttempt] = useState(0) // bumped by "Try again" to search the same text once more
   const query = useDebouncedValue(text.trim(), DEBOUNCE_MS)
   const wantsSearch = query.length >= MIN_CHARS && query !== value?.label
   // True while the value change came from typing here, so the effect below leaves the text alone.
@@ -63,7 +64,7 @@ export function PlaceInput({ label, value, onChange, error, placeholder }: Props
         setAnswer({ query, error })
       })
     return () => controller.abort()
-  }, [query, wantsSearch])
+  }, [query, wantsSearch, attempt])
 
   // Still waiting while the last answer is for older text (or the user is mid-typing).
   const current = wantsSearch && answer?.query === query && text.trim() === query ? answer : null
@@ -126,9 +127,28 @@ export function PlaceInput({ label, value, onChange, error, placeholder }: Props
       {showList && (
         <ul id={listId} role="listbox" className="suggestions" aria-label={`${label} suggestions`}>
           {loading && <li className="suggestion-note">Searching…</li>}
-          {searchError && <li className="suggestion-note error-text">{searchError}</li>}
+          {searchError && (
+            <li className="suggestion-note error-text">
+              {searchError}{' '}
+              <button
+                type="button"
+                className="link-button"
+                // mousedown, so the click lands before the input's blur closes the list
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  setAnswer(null)
+                  setAttempt((n) => n + 1)
+                }}
+              >
+                Try again
+              </button>
+            </li>
+          )}
           {current && !searchError && results.length === 0 && (
-            <li className="suggestion-note">No places found. Try adding the state, e.g. "Rawlins WY".</li>
+            <li className="suggestion-note">
+              No places found for "{query}". Check the spelling, or add the region or country,
+              e.g. "Rawlins WY" or "Lahore Pakistan".
+            </li>
           )}
           {results.map((place, i) => (
             <li

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { TripRequest } from '../types/trip'
-import { ApiError, request } from './client'
+import { ApiError, fallbackMessage, request } from './client'
 import { getHeatmap, planTrip, searchPlaces } from './trips'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -60,8 +60,39 @@ describe('request', () => {
   it('handles an error page that is not JSON', async () => {
     fetchMock.mockResolvedValue(reply(500, '<html>Internal Server Error</html>'))
     await expect(request('/api/trips/plan/')).rejects.toMatchObject({
-      status: 500, message: 'Request failed (500).', fields: {},
+      status: 500, message: 'Something went wrong on our side. Please try again.', fields: {},
     })
+  })
+
+  // The dev proxy answers 502 with an empty body when Django is not running.
+  it('explains a server that is down instead of showing a code', async () => {
+    fetchMock.mockResolvedValue(reply(502, ''))
+    await expect(request('/api/geocode/?q=Dallas')).rejects.toMatchObject({
+      status: 502, message: "The app's server isn't responding. It may be restarting. Please try again in a moment.",
+    })
+  })
+
+  it.each([
+    [429, 'Too many requests right now. Please wait a minute and try again.'],
+    [404, 'This part of the app could not be found. Please reload the page.'],
+    [400, 'Please check the trip details and try again.'],
+    [418, 'Something went wrong (error 418). Please try again.'],
+  ])('a bare %i gets a plain message', (status, message) => {
+    expect(fallbackMessage(status)).toBe(message)
+  })
+
+  it('never shows a raw status code for any error', () => {
+    for (let status = 400; status < 600; status++) {
+      expect(fallbackMessage(status)).not.toMatch(/Request failed/)
+    }
+  })
+
+  it('knows which errors are worth trying again', () => {
+    expect(new ApiError('', 0).retryable).toBe(true)
+    expect(new ApiError('', 429).retryable).toBe(true)
+    expect(new ApiError('', 502).retryable).toBe(true)
+    expect(new ApiError('', 400).retryable).toBe(false)
+    expect(new ApiError('', 422).retryable).toBe(false)
   })
 
   it('reports an unreachable server as status 0', async () => {

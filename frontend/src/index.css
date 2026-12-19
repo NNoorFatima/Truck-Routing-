@@ -1,16 +1,33 @@
 :root {
-  --bg: #f4f6f8;
-  --surface: #ffffff;
-  --border: #d5dbe1;
-  --text: #17212b;
-  --text-muted: #5b6774;
-  --accent: #0f5f8c;
-  --accent-strong: #0b4a6d;
-  --accent-soft: #e3f0f7;
-  --focus: #2b8fd6;
+  /* Brand: teal for structure and actions, beige for surfaces and highlights.
+     Teal, not green, so it never looks like the risk scale's green for Low. */
+  --brand: #134e4a;
+  --brand-strong: #0c3532;
+  --brand-mid: #0f766e;
+  --brand-soft: #e0efec;
+  --action: #0f766e;
+  --action-strong: #115e59;
+  --action-soft: #ece2cb;
+  --sand: #e8d9b5;
+  --sand-soft: #f1e9d8;
+  --on-brand-muted: #c3ddd8;
+
+  --bg: #f6f1e6;
+  --surface: #fffdf8;
+  --border: #e1d7c2;
+  --text: #1f2a24;
+  --text-muted: #69695b;
+  --accent: var(--action);
+  --accent-strong: var(--action-strong);
+  --accent-soft: var(--action-soft);
+  --focus: #1597a0;
   --danger: #b42318;
   --danger-soft: #fdecea;
-  --shadow: 0 6px 20px rgb(15 30 45 / 0.12);
+  --warning: #8a5a00;
+  --warning-soft: #fff6db;
+  --shadow: 0 6px 20px rgb(40 36 24 / 0.16);
+  --shadow-sm: 0 1px 3px rgb(40 36 24 / 0.14);
+  --radius: 10px;
 
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 15px;
@@ -35,6 +52,37 @@ body,
 
 h1,
 h2,
+h3,
 p {
   margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* A button that reads like a link: "Try again", "Cancel" */
+.link-button {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--action-strong);
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
 }
