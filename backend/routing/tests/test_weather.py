@@ -5,7 +5,7 @@ import requests
 from django.core.cache import cache
 from django.test import SimpleTestCase
 
-from routing.services.weather import WeatherError, weather_at
+from routing.services.weather import WeatherError, hourly_weather, weather_at
 
 UTC = timezone.utc
 
@@ -110,3 +110,33 @@ class WeatherAtTests(SimpleTestCase):
         self.assertEqual(weather_at([]), [])
         mock_get.assert_not_called()
 
+
+@patch('routing.services.weather.requests.get')
+class HourlyWeatherTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_one_sample_per_hour_including_both_ends(self, mock_get):
+        # 14:00 to 17:00; rain stamped 15:00 covers 14:00-15:00.
+        mock_get.return_value = reply(hourly(14, [
+            (10, 15, 0.0, 0.0, 0.0),
+            (20, 25, 0.2, 0.0, 0.0),
+            (30, 35, 0.4, 0.0, 0.0),
+            (40, 45, 0.6, 0.0, 0.0),
+        ]))
+        [series] = hourly_weather([(32.78, -96.80)], datetime(2026, 12, 18, 14, 25, tzinfo=UTC), 2)
+
+        self.assertEqual([s.time.hour for s in series], [14, 15, 16])
+        self.assertEqual([s.wind_mph for s in series], [10, 20, 30])
+        self.assertEqual([s.rain_in_hr for s in series], [0.2, 0.4, 0.6])
+        params = mock_get.call_args.kwargs['params']
+        # Whole UTC days are fetched so other departure hours reuse the cache.
+        self.assertEqual((params['start_hour'], params['end_hour']), ('2026-12-18T00:00', '2026-12-19T00:00'))
+
+    def test_keeps_the_callers_order(self, mock_get):
+        mock_get.return_value = reply([
+            hourly(14, [(10, 15, 0, 0, 0), (10, 15, 0, 0, 0)]),
+            hourly(14, [(50, 60, 0, 0, 0), (50, 60, 0, 0, 0)]),
+        ])
+        series = hourly_weather([(40.0, -90.0), (30.0, -95.0)], datetime(2026, 12, 18, 14, tzinfo=UTC), 0)
+        self.assertEqual([s[0].wind_mph for s in series], [50, 10])

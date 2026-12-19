@@ -54,6 +54,21 @@ def weather_at(stops):
     ]
 
 
+def hourly_weather(locations, start, hours):
+    """
+    Get the forecast for each (lat, lon) at every hour from `start` to `start + hours`.
+    Returns one list per location, each with hours + 1 samples (None where data is missing).
+    """
+    start = _floor_hour(start)
+    # One extra hour: the last hour's rain is reported at the hour after it.
+    end = start + timedelta(hours=hours + 1)
+    rounded = [_round(lat, lon) for lat, lon in locations]
+    forecasts = _hourly_forecasts(sorted(set(rounded)), start, end)
+
+    steps = [start + timedelta(hours=h) for h in range(hours + 1)]
+    return [[_sample(forecasts.get(loc), when) for when in steps] for loc in rounded]
+
+
 def _sample(forecast, when):
     if forecast is None:
         return None
