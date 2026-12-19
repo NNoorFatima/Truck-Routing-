@@ -5,7 +5,9 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from .domain.checkpoints import ALLOWED_INTERVALS, place_checkpoints
+from .domain.risk import assess
 from .services.routing import NoRouteFound, RoutingError, get_routes
+from .services.weather import WeatherError, weather_at
 
 
 @api_view(['GET'])
@@ -35,6 +37,16 @@ def routes(request):
         )
 
     try:
+        load_lb = float(request.query_params.get('load', 0))
+        if load_lb < 0:
+            raise ValueError
+    except ValueError:
+        return Response(
+            {'error': 'load must be a weight in pounds, 0 or more.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
         departure = _parse_departure(request.query_params.get('departure'))
     except ValueError:
         return Response(
@@ -49,17 +61,36 @@ def routes(request):
     except RoutingError as exc:
         return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
+    checkpoints = [place_checkpoints(route, interval, departure) for route in found]
+
+    # One weather lookup for every checkpoint on every route.
+    stops = [(c.lat, c.lon, c.eta) for route_cps in checkpoints for c in route_cps]
+    try:
+        samples = iter(weather_at(stops))
+    except WeatherError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
     return Response({
         'departure': departure.isoformat(),
         'interval_miles': interval,
+        'load_lb': load_lb,
         'routes': [
             {
                 **route.summary(),
-                'checkpoints': [c.to_dict() for c in place_checkpoints(route, interval, departure)],
+                'checkpoints': [_checkpoint_dict(c, next(samples), load_lb) for c in route_cps],
             }
-            for route in found
+            for route, route_cps in zip(found, checkpoints)
         ],
     })
+
+
+def _checkpoint_dict(checkpoint, sample, load_lb):
+    risk = assess(sample, load_lb)
+    return {
+        **checkpoint.to_dict(),
+        'weather': sample.to_dict() if sample else None,
+        'risk': risk.to_dict() if risk else None,
+    }
 
 
 def _parse_point(text):

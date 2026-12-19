@@ -135,3 +135,15 @@ CORS_ALLOWED_ORIGINS = os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:5173'
 
 # Routing server (free public Valhalla instance, truck profile, no API key)
 VALHALLA_URL = os.getenv('VALHALLA_URL', 'https://valhalla1.openstreetmap.de/route')
+
+# Weather forecasts (free, no API key)
+OPEN_METEO_URL = os.getenv('OPEN_METEO_URL', 'https://api.open-meteo.com/v1/forecast')
+
+# In-memory cache for provider replies. Django's default holds only 300 items,
+# fewer than the weather lookups of one trip with checkpoints every 10 miles.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'OPTIONS': {'MAX_ENTRIES': 20_000},
+    },
+}

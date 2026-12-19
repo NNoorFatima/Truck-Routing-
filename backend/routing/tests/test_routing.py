@@ -101,7 +101,8 @@ class RoutesEndpointTests(SimpleTestCase):
 
     def test_bad_interval_or_departure_is_rejected(self, mock_get):
         base = {'from': '32.7,-96.7', 'to': '41.8,-87.6'}
-        for extra in [{'interval': '30'}, {'interval': 'x'}, {'departure': '2026-12-18T08:00'}]:
+        for extra in [{'interval': '30'}, {'interval': 'x'}, {'departure': '2026-12-18T08:00'},
+                      {'load': '-5'}, {'load': 'heavy'}]:
             response = self.client.get('/api/routes/', {**base, **extra})
             self.assertEqual(response.status_code, 400)
         mock_get.assert_not_called()
