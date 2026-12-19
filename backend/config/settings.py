@@ -132,3 +132,6 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Frontend origins allowed to call the API
 CORS_ALLOWED_ORIGINS = os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:5173').split(',')
+
+# Routing server (free public Valhalla instance, truck profile, no API key)
+VALHALLA_URL = os.getenv('VALHALLA_URL', 'https://valhalla1.openstreetmap.de/route')

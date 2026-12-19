@@ -1,0 +1,151 @@
+"""Get truck route options from the free public Valhalla server (OpenStreetMap data)."""
+
+import hashlib
+import json
+from dataclasses import dataclass
+
+import requests
+from django.conf import settings
+from django.core.cache import cache
+
+from routing.domain.geo import haversine_miles
+
+TIMEOUT_SECONDS = 30  # long trips can take a while to compute
+CACHE_SECONDS = 60 * 60
+ROUTE_COUNT = 3
+
+
+class RoutingError(Exception):
+    """The routing provider could not be reached or sent a bad reply."""
+
+
+class NoRouteFound(RoutingError):
+    """The provider answered, but there is no truck route between the places."""
+
+
+@dataclass
+class Route:
+    index: int
+    distance_miles: float
+    duration_seconds: float
+    points: list        # [(lat, lon), ...] along the road
+    cum_miles: list     # miles driven when reaching each point
+    cum_seconds: list   # seconds driven when reaching each point
+
+    def summary(self):
+        return {
+            'index': self.index,
+            'distance_miles': round(self.distance_miles, 1),
+            'duration_hours': round(self.duration_seconds / 3600, 2),
+            'point_count': len(self.points),
+        }
+
+
+def get_routes(origin, destination):
+    """Return up to 3 truck routes between two (lat, lon) points, fastest first."""
+    payload = {
+        'locations': [
+            {'lat': origin[0], 'lon': origin[1]},
+            {'lat': destination[0], 'lon': destination[1]},
+        ],
+        'costing': 'truck',
+        'alternates': ROUTE_COUNT - 1,
+        'units': 'miles',
+    }
+
+    digest = hashlib.sha1(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    cache_key = f'routes:{digest}'
+    data = cache.get(cache_key)
+    if data is None:
+        data = _fetch(payload)
+        cache.set(cache_key, data, CACHE_SECONDS)
+
+    trips = [data['trip']] + [alt['trip'] for alt in data.get('alternates', [])]
+    routes = [_build_route(trip) for trip in trips[:ROUTE_COUNT]]
+    routes.sort(key=lambda r: r.duration_seconds)
+    for i, route in enumerate(routes):
+        route.index = i
+    return routes
+
+
+def _fetch(payload):
+    try:
+        response = requests.post(
+            settings.VALHALLA_URL,
+            json=payload,
+            headers={'User-Agent': 'truck-routing-app'},
+            timeout=TIMEOUT_SECONDS,
+        )
+        data = response.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise RoutingError('Route search is unavailable right now.') from exc
+
+    # Valhalla answers 400 with a message when the places can't be connected.
+    if response.status_code == 400 and 'error' in data:
+        raise NoRouteFound(f"No truck route found: {data['error']}.")
+    if not response.ok or 'trip' not in data:
+        raise RoutingError('Route search is unavailable right now.')
+    return data
+
+
+def _build_route(trip):
+    # Only two stops are sent, so there is always one leg.
+    leg = trip['legs'][0]
+    points = decode_polyline(leg['shape'])
+
+    seg_miles = [haversine_miles(points[i], points[i + 1]) for i in range(len(points) - 1)]
+    seg_seconds = [0.0] * len(seg_miles)
+
+    # Each maneuver covers a stretch of points and has its own drive time.
+    # Spread that time over its segments by length, so ETAs follow real road speeds.
+    for m in leg.get('maneuvers', []):
+        begin, end = m['begin_shape_index'], m['end_shape_index']
+        stretch = seg_miles[begin:end]
+        total = sum(stretch)
+        for offset, miles in enumerate(stretch):
+            share = miles / total if total else 1 / len(stretch)
+            seg_seconds[begin + offset] = m['time'] * share
+
+    distance = trip['summary']['length']
+    duration = trip['summary']['time']
+    return Route(
+        index=0,
+        distance_miles=distance,
+        duration_seconds=duration,
+        points=points,
+        # Scale so the last point matches the provider's totals exactly.
+        cum_miles=_running_total(seg_miles, distance),
+        cum_seconds=_running_total(seg_seconds, duration),
+    )
+
+
+def _running_total(values, target_total):
+    raw_total = sum(values)
+    scale = target_total / raw_total if raw_total else 0
+    totals = [0.0]
+    for value in values:
+        totals.append(totals[-1] + value * scale)
+    return totals
+
+
+def decode_polyline(encoded, precision=6):
+    """Decode a Google-style encoded polyline into [(lat, lon), ...]. Valhalla uses precision 6."""
+    factor = 10 ** precision
+    points = []
+    index = lat = lon = 0
+    while index < len(encoded):
+        deltas = []
+        for _ in range(2):
+            shift = result = 0
+            while True:
+                byte = ord(encoded[index]) - 63
+                index += 1
+                result |= (byte & 0x1F) << shift
+                shift += 5
+                if byte < 0x20:
+                    break
+            deltas.append(~(result >> 1) if result & 1 else result >> 1)
+        lat += deltas[0]
+        lon += deltas[1]
+        points.append((lat / factor, lon / factor))
+    return points
