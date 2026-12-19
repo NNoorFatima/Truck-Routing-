@@ -106,13 +106,16 @@ class TripFlowTests(SimpleTestCase):
     def setUp(self):
         cache.clear()
 
-    def get(self, url, **changes):
-        params = {'from': '30,-97', 'to': '32,-97', 'departure': DEPART, 'load': 0,
-                  'interval': 10, **changes}
-        return self.client.get(url, params)
+    def post(self, url, **changes):
+        body = {
+            'origin': {'lat': 30, 'lon': -97, 'label': 'South'},
+            'destination': {'lat': 32, 'lon': -97, 'label': 'North'},
+            'departure': DEPART, 'load_lb': 0, 'interval_miles': 10, **changes,
+        }
+        return self.client.post(url, body, content_type='application/json')
 
     def plan(self, load, interval=10):
-        response = self.get('/api/routes/', load=load, interval=interval)
+        response = self.post('/api/trips/plan/', load_lb=load, interval_miles=interval)
         self.assertEqual(response.status_code, 200, response.content)
         data = response.json()
         # Routes come back fastest first: windy (0), breezy (1), calm (2).
@@ -179,7 +182,7 @@ class TripFlowTests(SimpleTestCase):
     def test_heatmap_shows_the_windy_band_with_load_rules(self, *_):
         # 20 past the hour in Central time: the heatmap should start on the UTC hour.
         local = (DEPART_AT + timedelta(minutes=20)).astimezone(timezone(timedelta(hours=-6)))
-        response = self.get('/api/heatmap/', load=35_000, departure=local.isoformat())
+        response = self.post('/api/trips/heatmap/', load_lb=35_000, departure=local.isoformat())
         self.assertEqual(response.status_code, 200, response.content)
         data = response.json()
 
@@ -198,6 +201,20 @@ class TripFlowTests(SimpleTestCase):
         self.assertTrue(windy and all(r == 4 for r in windy))
         self.assertTrue(calm and all(r == 0 for r in calm))
 
-    def test_heatmap_rejects_bad_input_like_routes_does(self, *_):
-        response = self.get('/api/heatmap/', load=-1)
+    def test_heatmap_rejects_bad_input_like_plan_does(self, *_):
+        response = self.post('/api/trips/heatmap/', load_lb=-1)
         self.assertEqual(response.status_code, 400)
+        self.assertIn('load_lb', response.json()['fields'])
+
+    def test_plan_marks_the_recommended_route_and_sends_map_lines(self, *_):
+        data = self.plan(load=35_000)
+        self.assertEqual([r['recommended'] for r in data['routes']], [False, False, True])
+        self.assertEqual(data['trip']['origin']['label'], 'South')
+        windy, _, calm = data['routes']
+        self.assertEqual(windy['worst_level'], 'No Travel')
+        self.assertEqual(calm['worst_level'], 'Low')
+        for route in data['routes']:
+            line = route['geometry']
+            self.assertEqual(line[0], [30.0, -97.0])
+            self.assertEqual(line[-1], [32.0, -97.0])
+            self.assertEqual(route['arrival'], route['checkpoints'][-1]['eta'])

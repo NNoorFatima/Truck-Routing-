@@ -65,8 +65,14 @@ class GetRoutesTests(SimpleTestCase):
 
     def test_no_path_raises_no_route_found(self, mock_post, _decode):
         mock_post.return_value = valhalla_reply(400, {'error': 'No path could be found for input'})
-        with self.assertRaises(NoRouteFound):
+        with self.assertRaisesMessage(NoRouteFound, 'No truck route connects these places'):
             get_routes((30.0, -97.0), (21.3, -157.8))
+
+    def test_too_long_trip_gets_a_plain_message(self, mock_post, _decode):
+        mock_post.return_value = valhalla_reply(400, {
+            'error': 'Path distance exceeds the max distance limit: 1500000 meters'})
+        with self.assertRaisesMessage(NoRouteFound, 'This trip is too long'):
+            get_routes((34.05, -118.24), (40.71, -74.0))
 
     def test_network_failure_raises_routing_error(self, mock_post, _decode):
         mock_post.side_effect = requests.ConnectionError()
@@ -80,29 +86,3 @@ class GetRoutesTests(SimpleTestCase):
         get_routes((30.0, -97.0), (32.0, -97.0))
         self.assertEqual(mock_post.call_count, 1)
 
-
-@patch('routing.views.get_routes')
-class RoutesEndpointTests(SimpleTestCase):
-    def test_bad_coordinates_are_rejected(self, mock_get):
-        for params in [{}, {'from': '32.7', 'to': '41.8,-87.6'}, {'from': '95,0', 'to': '41.8,-87.6'}]:
-            response = self.client.get('/api/routes/', params)
-            self.assertEqual(response.status_code, 400)
-        mock_get.assert_not_called()
-
-    def test_no_route_returns_422(self, mock_get):
-        mock_get.side_effect = NoRouteFound('No truck route found.')
-        response = self.client.get('/api/routes/', {'from': '32.7,-96.7', 'to': '21.3,-157.8'})
-        self.assertEqual(response.status_code, 422)
-
-    def test_provider_failure_returns_502(self, mock_get):
-        mock_get.side_effect = RoutingError('Route search is unavailable right now.')
-        response = self.client.get('/api/routes/', {'from': '32.7,-96.7', 'to': '41.8,-87.6'})
-        self.assertEqual(response.status_code, 502)
-
-    def test_bad_interval_or_departure_is_rejected(self, mock_get):
-        base = {'from': '32.7,-96.7', 'to': '41.8,-87.6'}
-        for extra in [{'interval': '30'}, {'interval': 'x'}, {'departure': '2026-12-18T08:00'},
-                      {'load': '-5'}, {'load': 'heavy'}]:
-            response = self.client.get('/api/routes/', {**base, **extra})
-            self.assertEqual(response.status_code, 400)
-        mock_get.assert_not_called()

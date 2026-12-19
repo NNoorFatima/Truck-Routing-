@@ -10,6 +10,8 @@ env/
 *.sqlite3
 staticfiles/
 .pytest_cache/
+.coverage
+htmlcov/
 
 # Node / React
 node_modules/

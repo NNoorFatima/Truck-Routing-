@@ -142,10 +142,14 @@ VALHALLA_URL = os.getenv('VALHALLA_URL', 'https://valhalla1.openstreetmap.de/rou
 OPEN_METEO_URL = os.getenv('OPEN_METEO_URL', 'https://api.open-meteo.com/v1/forecast')
 
 # In-memory cache for provider replies. Django's default holds only 300 items,
-# fewer than the weather lookups of one trip with checkpoints every 10 miles.
+# less than one heatmap (one item per grid cell), which caused repeat fetches.
 CACHES = {
     'default': {
         'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
         'OPTIONS': {'MAX_ENTRIES': 20_000},
     },
+}
+
+REST_FRAMEWORK = {
+    'EXCEPTION_HANDLER': 'routing.exceptions.api_exception_handler',
 }

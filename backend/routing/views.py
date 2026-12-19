@@ -1,25 +1,39 @@
-from datetime import datetime, timezone
+from datetime import timezone
 
+from django.core.cache import cache
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .domain.checkpoints import ALLOWED_INTERVALS, place_checkpoints
+from .domain.checkpoints import place_checkpoints
 from .domain.corridor import build_corridor
+from .domain.geo import simplify
 from .domain.recommendation import recommend, score_route
 from .domain.risk import assess
+from .serializers import TripRequestSerializer
 from .services.routing import NoRouteFound, RoutingError, get_routes
 from .services.weather import WeatherError, hourly_weather, weather_at
 
 HEATMAP_HOURS = 48
+# About 33 m: invisible on the map, and cuts each route from ~11,000 points to ~1,000.
+LINE_TOLERANCE_DEG = 0.0003
+# Map lines and heatmap grids depend only on the routes, so keep them as long as the routes.
+SHAPE_CACHE_SECONDS = 60 * 60
 
 
 class TripError(Exception):
-    """A problem with the trip request, with the HTTP status to answer with."""
+    """A problem to report to the user, with the HTTP status to answer with."""
 
-    def __init__(self, message, status_code=status.HTTP_400_BAD_REQUEST):
+    def __init__(self, message, status_code, fields=None):
         super().__init__(message)
         self.status = status_code
+        self.fields = fields
+
+    def response(self):
+        body = {'error': str(self)}
+        if self.fields:
+            body['fields'] = self.fields
+        return Response(body, status=self.status)
 
 
 @api_view(['GET'])
@@ -27,61 +41,41 @@ def health(request):
     return Response({'status': 'ok'})
 
 
-@api_view(['GET'])
-def routes(request):
+@api_view(['POST'])
+def plan_trip(request):
+    """Routes, checkpoints with weather and risk, and the recommended route, in one reply."""
     try:
         trip = _read_trip(request)
         found = _find_routes(trip)
+        checkpoints = [place_checkpoints(r, trip['interval_miles'], trip['departure']) for r in found]
+        weather = _checkpoint_weather(checkpoints)
     except TripError as exc:
-        return Response({'error': str(exc)}, status=exc.status)
-    interval, departure, load_lb = trip['interval'], trip['departure'], trip['load_lb']
+        return exc.response()
 
-    checkpoints = [place_checkpoints(route, interval, departure) for route in found]
-
-    # One weather lookup for every checkpoint on every route.
-    stops = [(c.lat, c.lon, c.eta) for route_cps in checkpoints for c in route_cps]
-    try:
-        samples = iter(weather_at(stops))
-    except WeatherError as exc:
-        return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
-
-    weather = [[next(samples) for _ in route_cps] for route_cps in checkpoints]
-    risks = [[assess(w, load_lb) for w in route_wx] for route_wx in weather]
-    scores = [
-        score_route(route, route_cps, route_risks)
-        for route, route_cps, route_risks in zip(found, checkpoints, risks)
-    ]
+    risks = [[assess(w, trip['load_lb']) for w in route_wx] for route_wx in weather]
+    scores = [score_route(r, cps, rs) for r, cps, rs in zip(found, checkpoints, risks)]
+    recommendation = recommend(scores)
 
     return Response({
-        'departure': departure.isoformat(),
-        'interval_miles': interval,
-        'load_lb': load_lb,
-        'recommendation': recommend(scores).to_dict(),
+        'trip': _trip_dict(trip),
+        'recommendation': recommendation.to_dict(),
         'routes': [
-            {
-                **route.summary(),
-                **score.to_dict(),
-                'checkpoints': [
-                    _checkpoint_dict(c, w, r)
-                    for c, w, r in zip(route_cps, route_wx, route_risks)
-                ],
-            }
-            for route, score, route_cps, route_wx, route_risks
-            in zip(found, scores, checkpoints, weather, risks)
+            _route_dict(route, score, cps, wx, rs, route.index == recommendation.best_index)
+            for route, score, cps, wx, rs in zip(found, scores, checkpoints, weather, risks)
         ],
     })
 
 
-@api_view(['GET'])
-def heatmap(request):
+@api_view(['POST'])
+def trip_heatmap(request):
     """Weather and risk for every hour from departure to +48 h, over the band around the routes."""
     try:
         trip = _read_trip(request)
         found = _find_routes(trip)
     except TripError as exc:
-        return Response({'error': str(exc)}, status=exc.status)
+        return exc.response()
 
-    corridor = build_corridor(found)
+    corridor = _remember(found[0].trip_key, 'corridor', lambda: build_corridor(found))
     try:
         series = hourly_weather(corridor.cells, trip['departure'], HEATMAP_HOURS)
     except WeatherError as exc:
@@ -104,53 +98,74 @@ def heatmap(request):
 
 
 def _read_trip(request):
-    """Check the trip inputs shared by the routes and heatmap endpoints."""
-    params = request.query_params
-    try:
-        origin = _parse_point(params.get('from', ''))
-        destination = _parse_point(params.get('to', ''))
-    except ValueError:
-        raise TripError("Give 'from' and 'to' as lat,lon, e.g. ?from=32.77,-96.79&to=41.87,-87.62")
-
-    try:
-        interval = int(params.get('interval', 25))
-        if interval not in ALLOWED_INTERVALS:
-            raise ValueError
-    except ValueError:
-        raise TripError(f'interval must be one of {ALLOWED_INTERVALS}.')
-
-    try:
-        load_lb = float(params.get('load', 0))
-        if load_lb < 0:
-            raise ValueError
-    except ValueError:
-        raise TripError('load must be a weight in pounds, 0 or more.')
-
-    try:
-        departure = _parse_departure(params.get('departure'))
-    except ValueError:
-        raise TripError(
-            'departure must be an ISO time with a time zone, e.g. 2026-12-18T08:00:00-06:00')
-
-    return {'origin': origin, 'destination': destination, 'interval': interval,
-            'load_lb': load_lb, 'departure': departure}
+    serializer = TripRequestSerializer(data=request.data)
+    if not serializer.is_valid():
+        raise TripError('Please check the trip details.', status.HTTP_400_BAD_REQUEST,
+                        serializer.errors)
+    data = serializer.validated_data
+    return {
+        **data,
+        'origin_point': (data['origin']['lat'], data['origin']['lon']),
+        'destination_point': (data['destination']['lat'], data['destination']['lon']),
+    }
 
 
 def _find_routes(trip):
     try:
-        return get_routes(trip['origin'], trip['destination'])
+        return get_routes(trip['origin_point'], trip['destination_point'])
     except NoRouteFound as exc:
         raise TripError(str(exc), status.HTTP_422_UNPROCESSABLE_ENTITY)
     except RoutingError as exc:
         raise TripError(str(exc), status.HTTP_502_BAD_GATEWAY)
 
 
-def _checkpoint_dict(checkpoint, sample, risk):
+def _checkpoint_weather(checkpoints):
+    """One weather lookup for every checkpoint on every route, split back per route."""
+    stops = [(c.lat, c.lon, c.eta) for route_cps in checkpoints for c in route_cps]
+    try:
+        samples = iter(weather_at(stops))
+    except WeatherError as exc:
+        raise TripError(str(exc), status.HTTP_502_BAD_GATEWAY)
+    return [[next(samples) for _ in route_cps] for route_cps in checkpoints]
+
+
+def _trip_dict(trip):
     return {
-        **checkpoint.to_dict(),
-        'weather': sample.to_dict() if sample else None,
-        'risk': risk.to_dict() if risk else None,
+        'origin': dict(trip['origin']),
+        'destination': dict(trip['destination']),
+        'departure': trip['departure'].isoformat(),
+        'load_lb': trip['load_lb'],
+        'interval_miles': trip['interval_miles'],
     }
+
+
+def _route_dict(route, score, checkpoints, weather, risks, recommended):
+    rated = [r.level for r in risks if r]
+    return {
+        **route.summary(),
+        **score.to_dict(),
+        'recommended': recommended,
+        'arrival': checkpoints[-1].eta.replace(microsecond=0).isoformat(),
+        'worst_level': max(rated).label if rated else None,
+        'geometry': _remember(route.trip_key, f'line:{route.index}', lambda: [
+            [round(lat, 5), round(lon, 5)] for lat, lon in simplify(route.points, LINE_TOLERANCE_DEG)
+        ]),
+        'checkpoints': [
+            {
+                **c.to_dict(),
+                'weather': w.to_dict() if w else None,
+                'risk': r.to_dict() if r else None,
+            }
+            for c, w, r in zip(checkpoints, weather, risks)
+        ],
+    }
+
+
+def _remember(trip_key, name, compute):
+    """Cache a result that depends only on the trip's routes. Routes built by hand have no key."""
+    if not trip_key:
+        return compute()
+    return cache.get_or_set(f'{name}:{trip_key}', compute, SHAPE_CACHE_SECONDS)
 
 
 def _risk_score(sample, load_lb):
@@ -160,21 +175,3 @@ def _risk_score(sample, load_lb):
 
 def _value(sample, field, decimals):
     return round(getattr(sample, field), decimals) if sample else None
-
-
-def _parse_point(text):
-    """Turn 'lat,lon' into a (lat, lon) tuple, or raise ValueError."""
-    lat, lon = (float(part) for part in text.split(','))
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        raise ValueError('coordinates out of range')
-    return lat, lon
-
-
-def _parse_departure(text):
-    """Read an ISO time with a time zone. No value means 'leave now'."""
-    if not text:
-        return datetime.now(timezone.utc).replace(microsecond=0)
-    departure = datetime.fromisoformat(text)
-    if departure.tzinfo is None:
-        raise ValueError('time zone missing')
-    return departure

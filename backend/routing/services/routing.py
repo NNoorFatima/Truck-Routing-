@@ -31,13 +31,13 @@ class Route:
     points: list        # [(lat, lon), ...] along the road
     cum_miles: list     # miles driven when reaching each point
     cum_seconds: list   # seconds driven when reaching each point
+    trip_key: str = ''  # same for every route of one trip; lets callers cache work on it
 
     def summary(self):
         return {
             'index': self.index,
             'distance_miles': round(self.distance_miles, 1),
             'duration_hours': round(self.duration_seconds / 3600, 2),
-            'point_count': len(self.points),
         }
 
 
@@ -55,16 +55,17 @@ def get_routes(origin, destination):
 
     digest = hashlib.sha1(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     cache_key = f'routes:{digest}'
-    data = cache.get(cache_key)
-    if data is None:
+    # Cache the built routes, not the raw reply, so decoding isn't repeated either.
+    routes = cache.get(cache_key)
+    if routes is None:
         data = _fetch(payload)
-        cache.set(cache_key, data, CACHE_SECONDS)
-
-    trips = [data['trip']] + [alt['trip'] for alt in data.get('alternates', [])]
-    routes = [_build_route(trip) for trip in trips[:ROUTE_COUNT]]
-    routes.sort(key=lambda r: r.duration_seconds)
-    for i, route in enumerate(routes):
-        route.index = i
+        trips = [data['trip']] + [alt['trip'] for alt in data.get('alternates', [])]
+        routes = [_build_route(trip) for trip in trips[:ROUTE_COUNT]]
+        routes.sort(key=lambda r: r.duration_seconds)
+        for i, route in enumerate(routes):
+            route.index = i
+            route.trip_key = digest
+        cache.set(cache_key, routes, CACHE_SECONDS)
     return routes
 
 
@@ -82,7 +83,11 @@ def _fetch(payload):
 
     # Valhalla answers 400 with a message when the places can't be connected.
     if response.status_code == 400 and 'error' in data:
-        raise NoRouteFound(f"No truck route found: {data['error']}.")
+        if 'max distance' in data['error'].lower():
+            raise NoRouteFound(
+                'This trip is too long for the route service (about 930 miles in a '
+                'straight line at most). Try a closer destination.')
+        raise NoRouteFound('No truck route connects these places. Try points on or near a road.')
     if not response.ok or 'trip' not in data:
         raise RoutingError('Route search is unavailable right now.')
     return data

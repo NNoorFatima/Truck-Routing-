@@ -4,6 +4,6 @@ from . import views
 
 urlpatterns = [
     path('health/', views.health),
-    path('routes/', views.routes),
-    path('heatmap/', views.heatmap),
+    path('trips/plan/', views.plan_trip),
+    path('trips/heatmap/', views.trip_heatmap),
 ]
