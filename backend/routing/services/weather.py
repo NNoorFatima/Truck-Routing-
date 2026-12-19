@@ -135,8 +135,7 @@ def _fetch(locations, start, end):
         raise WeatherError('Weather forecast is unavailable right now.') from exc
 
     if isinstance(data, dict) and data.get('error'):
-        # e.g. a departure too far ahead: "Parameter 'start_hour' is out of allowed range ..."
-        raise WeatherError(f"Weather forecast not available: {data.get('reason', 'unknown error')}")
+        raise WeatherError(_plain_reason(str(data.get('reason', ''))))
     if not response.ok:
         raise WeatherError('Weather forecast is unavailable right now.')
 
@@ -167,3 +166,12 @@ def _floor_hour(when):
 
 def _cache_key(loc, start, end):
     return f'wx:{loc[0]}:{loc[1]}:{start:%Y%m%d%H}:{end:%Y%m%d%H}'
+
+
+def _plain_reason(reason):
+    """Open-Meteo's error reason in words a driver understands."""
+    if 'limit' in reason.lower():
+        # e.g. "Minutely API request limit exceeded. Please try again in one minute."
+        return 'The weather service is busy (free usage limit reached). Please try again in a minute.'
+    # e.g. "Parameter 'start_hour' is out of allowed range ..."
+    return 'No weather forecast is available for this departure time. Try a departure within the next 7 days.'

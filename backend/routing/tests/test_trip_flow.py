@@ -133,7 +133,7 @@ class TripFlowTests(SimpleTestCase):
 
         rec = data['recommendation']
         self.assertEqual(rec['ranking'], [2, 1, 0])  # calm, breezy, windy
-        self.assertEqual(rec['reasons'][0].split(':')[0], 'Beats route 1')
+        self.assertEqual(rec['reasons'][0].split(':')[0], 'Beats route 2')
         self.assertIn('lower average risk', rec['reasons'][0])
         self.assertIn('fewer severe miles', rec['reasons'][1])
         self.assertEqual(rec['warnings'], [])

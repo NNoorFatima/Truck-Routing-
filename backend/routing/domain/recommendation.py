@@ -118,11 +118,11 @@ def _reasons(best, others):
     for other in others:
         for (text, show), a, b in zip(RULES, best.sort_key(), other.sort_key()):
             if a != b:
-                reasons.append(f'Beats route {other.route_index}: '
+                reasons.append(f'Beats route {other.route_index + 1}: '
                                f'{text.lower()} ({show(best)} vs {show(other)}).')
                 break
         else:
-            reasons.append(f'Ties with route {other.route_index} on every rule.')
+            reasons.append(f'Ties with route {other.route_index + 1} on every rule.')
     return reasons
 
 

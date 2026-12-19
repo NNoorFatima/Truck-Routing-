@@ -95,11 +95,17 @@ class WeatherAtTests(SimpleTestCase):
         weather_at(stops)
         self.assertEqual(mock_get.call_count, 1)
 
-    def test_provider_refusal_raises_with_reason(self, mock_get):
+    def test_provider_refusal_is_explained_in_plain_words(self, mock_get):
         mock_get.return_value = reply(
             {'error': True, 'reason': "Parameter 'start_hour' is out of allowed range"}, 400)
-        with self.assertRaisesMessage(WeatherError, 'out of allowed range'):
+        with self.assertRaisesMessage(WeatherError, 'No weather forecast is available for this departure time.'):
             weather_at([(32.78, -96.80, datetime(2027, 6, 1, tzinfo=UTC))])
+
+    def test_usage_limit_says_to_wait(self, mock_get):
+        mock_get.return_value = reply(
+            {'error': True, 'reason': 'Minutely API request limit exceeded. Please try again in one minute.'}, 429)
+        with self.assertRaisesMessage(WeatherError, 'Please try again in a minute.'):
+            weather_at([(10.0, -100.0, datetime(2027, 6, 2, tzinfo=UTC))])
 
     def test_network_failure_raises(self, mock_get):
         mock_get.side_effect = requests.Timeout()

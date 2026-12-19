@@ -44,7 +44,7 @@ class RecommendTests(SimpleTestCase):
     def test_fewest_severe_miles_wins_over_time(self):
         result = recommend([make_score(0, hours=8, severe=20), make_score(1, hours=12, severe=5)])
         self.assertEqual(result.ranking, [1, 0])
-        self.assertEqual(result.reasons, ['Beats route 0: fewer severe miles (5 mi vs 20 mi).'])
+        self.assertEqual(result.reasons, ['Beats route 1: fewer severe miles (5 mi vs 20 mi).'])
 
     def test_high_miles_break_a_severe_tie(self):
         result = recommend([make_score(0, severe=5, high=30), make_score(1, severe=5, high=10)])
@@ -60,14 +60,14 @@ class RecommendTests(SimpleTestCase):
         result = recommend([make_score(0, hours=11), make_score(1, hours=9), make_score(2, hours=10)])
         self.assertEqual(result.ranking, [1, 2, 0])
         self.assertEqual(result.reasons, [
-            'Beats route 2: shorter travel time (9 h 00 min vs 10 h 00 min).',
-            'Beats route 0: shorter travel time (9 h 00 min vs 11 h 00 min).',
+            'Beats route 3: shorter travel time (9 h 00 min vs 10 h 00 min).',
+            'Beats route 1: shorter travel time (9 h 00 min vs 11 h 00 min).',
         ])
 
     def test_any_no_travel_ranks_below_routes_without_it(self):
         result = recommend([make_score(0, no_travel=1), make_score(1, severe=200, hours=30)])
         self.assertEqual(result.best_index, 1)
-        self.assertEqual(result.reasons, ['Beats route 0: fewer no travel miles (0 mi vs 1 mi).'])
+        self.assertEqual(result.reasons, ['Beats route 1: fewer no travel miles (0 mi vs 1 mi).'])
 
     def test_tiny_float_differences_do_not_decide(self):
         result = recommend([make_score(0, severe=10.00001, hours=9), make_score(1, severe=10, hours=10)])
@@ -89,7 +89,7 @@ class RecommendTests(SimpleTestCase):
 
     def test_exact_tie_on_everything(self):
         result = recommend([make_score(0), make_score(1)])
-        self.assertEqual(result.reasons, ['Ties with route 1 on every rule.'])
+        self.assertEqual(result.reasons, ['Ties with route 2 on every rule.'])
 
     def test_explains_the_win_against_each_route(self):
         # Route 0 is fastest but windy; route 2 is calm but slow; route 1 is calm and quicker.
@@ -100,6 +100,6 @@ class RecommendTests(SimpleTestCase):
         ])
         self.assertEqual(result.ranking, [1, 2, 0])
         self.assertEqual(result.reasons, [
-            'Beats route 2: shorter travel time (8 h 12 min vs 8 h 30 min).',
-            'Beats route 0: lower average risk (0.00 vs 0.15).',
+            'Beats route 3: shorter travel time (8 h 12 min vs 8 h 30 min).',
+            'Beats route 1: lower average risk (0.00 vs 0.15).',
         ])
