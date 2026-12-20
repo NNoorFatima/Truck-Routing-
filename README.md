@@ -1,42 +1,173 @@
 # Weather-Aware Truck Routing
 
-A React + Django web app that helps a truck driver choose the safest route based on **weather**, **load weight**, and **travel time**.
+A web app that helps a truck driver pick the safest route. You enter where you start, where you are going, when you leave and how heavy the load is. The app finds up to 3 truck routes and checks the forecast along each one **for the time the truck will actually be there**. It rates the risk at every checkpoint and recommends one route, explaining why.
 
-## Features (planned)
+Built with **React + TypeScript** (Vite, MapLibre GL) and **Django REST Framework**. It uses free, keyless map, routing and weather services, so it runs with no API keys.
 
-- Enter origin, destination, departure date/time, and load weight
-- Generate 3 route options via a third-party routing API
-- Sample weather every 10 / 25 / 50 miles using the truck's ETA at each checkpoint
-- Classify checkpoint risk (wind / rain / snow thresholds + load rules)
-- Recommend the best route: fewest Severe miles → fewest High miles → lowest average risk → shortest time
-- Map with all routes, checkpoints, risk levels, ETAs, and summaries
-- Weather heatmap along the trip corridor with a 0–48 hour forecast slider
+## What it does
 
-## Structure
+- **Plan a trip:** search places worldwide, pick a departure time (within the next 7 days), enter the load (0–80,000 lb) and pick a checkpoint spacing of 10, 25 or 50 miles.
+- **3 route options** from a truck routing engine, fastest first.
+- **Checkpoints** at the start, every 10 / 25 / 50 miles, and at the destination, each with its ETA.
+- **Weather at each checkpoint's ETA:** wind speed, rain and snow from an hourly forecast.
+- **Risk level** for each checkpoint (Low → No Travel), using the rules below.
+- **Recommendation** using the brief's order, with a plain reason for each other route ("Beats route 2: fewer severe miles (12 mi vs 30 mi).") and warnings, e.g. No Travel stretches.
+- **Map:** every route is drawn, and the chosen one is coloured by risk. Click a checkpoint to see its ETA, weather and risk. Hovering a route card highlights that route.
+- **Weather heatmap** around the routes, showing risk, wind, rain or snow, with a **0–48 hour slider**, a play button, an arrival mark and a truck marker showing where the truck is at that hour.
+- **Plain error messages** for every failure (no route found, a service is busy, offline, bad input), with "Try again" where it helps.
+
+## Risk rules
+
+A checkpoint takes the **worst** level across wind, rain and snow.
+
+| Condition    | Low    | Moderate  | High      | Severe    | No Travel |
+|--------------|--------|-----------|-----------|-----------|-----------|
+| Wind (mph)   | <25    | 25–34     | 35–44     | 45–54     | ≥55       |
+| Rain (in/hr) | <0.10  | 0.10–0.25 | 0.25–0.50 | 0.50–1.00 | >1.00     |
+| Snow (in/hr) | <0.5   | 0.5–1.0   | 1.0–2.0   | 2.0–3.0   | >3.0      |
+
+Load rules raise the level:
+
+- Wind 45–54 mph and load over 30,000 lb → **No Travel**
+- Wind 35–44 mph and load over 40,000 lb → **Severe**
+- Wind ≥55 mph is No Travel for any load
+
+**Recommendation order:** each rule is used only to break a tie in the one before it.
+
+1. Fewest No Travel miles (No Travel is worse than Severe)
+2. Fewest Severe miles
+3. Fewest High miles
+4. Fewest miles without a forecast (see the notes below)
+5. Lowest average risk, weighted by miles
+6. Shortest travel time
+
+## How it works
+
+1. **Routes:** the backend asks [Valhalla](https://valhalla.github.io/valhalla/) (public OpenStreetMap server, `truck` costing) for a route plus alternatives, and keeps up to 3.
+2. **Checkpoints and ETAs:** Valhalla gives a time for every maneuver. That time is spread over the road points of each maneuver, so a checkpoint's ETA reflects slow city streets and fast highways, not an average speed. Each checkpoint stands for the road halfway back to the previous one and halfway on to the next. Together they cover the route exactly once, which is how "miles at each level" are counted.
+3. **Weather:** [Open-Meteo](https://open-meteo.com/) hourly forecasts. All checkpoints of all routes go out in batched requests (100 places each). Places are rounded to about 1 km so nearby points share one forecast.
+   - **Wind** uses the forecast hour nearest the ETA.
+   - **Rain and snow** are totals for the hour *ending* at each timestamp, so the app uses the hour the truck is driving through.
+   - **Rain** = steady rain + showers.
+4. **Risk and recommendation:** pure Python in `routing/domain/`, with no HTTP and no Django, so the rules are easy to test.
+5. **Heatmap:** a grid of cells covering 30 miles either side of every route (at most 250 cells; long trips get bigger cells). The backend returns 49 hourly frames (hour 0 to 48) for every cell. The frontend draws the grid once and changes each cell's colour with MapLibre *feature state*, so moving the slider only updates numbers and doesn't redraw shapes. That keeps the slider and playback smooth.
+6. **Caching** (in memory): places for 24 h, routes and shapes for 1 h, forecasts for 30 min. A repeated trip is fast and stays well inside the free usage limits.
+
+### Assumptions and edge cases
+
+- **Shared boundaries in the table:** each range starts at its lower number, so 25 mph is Moderate and 0.10 in/hr is Moderate. For rain and snow, "No Travel" says ">", so exactly 1.00 in/hr rain or 3.0 in/hr snow is Severe.
+- **Load rules use "over":** exactly 30,000 lb or 40,000 lb is not raised.
+- **Missing forecasts:** if the forecast has no wind, rain or snow value for a checkpoint, the checkpoint shows "No data" and its miles are not counted as safe. They rank after real Severe and High miles, so a route can't win just because its weather is unknown.
+- **Time zones:** the browser sends the departure with its UTC offset (e.g. `2026-12-20T08:00:00-06:00`). The server refuses a time without a zone instead of guessing. Weather is matched in UTC, and times are shown in the user's local zone.
+- **Departure window:** from 1 hour ago (so "leave now" still works after filling in the form) up to 7 days ahead, which is about as far as the forecast reaches.
+- **Long trips:** the public Valhalla server refuses trips longer than about 930 miles in a straight line. The app says so plainly.
+
+## Project layout
 
 ```
-backend/   Django API (routing, weather sampling, risk & recommendation)
-frontend/  React app (form, map, heatmap, route comparison)
+backend/                  Django API
+  config/                 settings, root urls
+  routing/
+    views.py              thin API views
+    serializers.py        input checks (time zone, departure window, load, interval)
+    services/             outside APIs: geocoding (Photon), routing (Valhalla), weather (Open-Meteo)
+    domain/               pure logic: checkpoints, risk, recommendation, heatmap grid
+    tests/
+frontend/                 React + TypeScript (Vite)
+  src/api/                backend calls and error handling
+  src/components/         error banner, error boundary
+  src/features/
+    trip-form/            place search and trip form
+    map/                  MapLibre map, route lines, checkpoints, popups
+    heatmap/              heatmap data, slider and playback
+    routes/               route cards, recommendation, checkpoint list
+  src/hooks/  src/types/  src/utils/
 ```
 
-## Setup
+## Run it locally
 
-**Backend** (Python 3.11+)
+You need **Python 3.11+** and **Node 20+**.
+
+**Backend** (http://localhost:8000):
 
 ```bash
 cd backend
 python -m venv .venv
-.venv\Scripts\activate        # macOS/Linux: source .venv/bin/activate
+.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-python manage.py migrate
-python manage.py runserver     # http://localhost:8000/api/health/
+python manage.py runserver
 ```
 
-**Frontend** (Node 20+)
+**Frontend** (http://localhost:5173), in a second terminal:
 
 ```bash
 cd frontend
 npm install
-npm run dev                    # http://localhost:5173
+npm run dev
 ```
+
+During development Vite forwards `/api` to the backend, so no extra setup is needed. Open http://localhost:5173.
+
+### Settings
+
+`backend/.env` (all optional; see `.env.example`):
+
+| Name | What it does | Default |
+|---|---|---|
+| `DJANGO_SECRET_KEY` | Django secret; set a real one in production | dev-only value |
+| `DJANGO_DEBUG` | `true` / `false` | `true` |
+| `DJANGO_ALLOWED_HOSTS` | comma-separated host names | `localhost,127.0.0.1` |
+| `CORS_ALLOWED_ORIGINS` | frontend address(es) allowed to call the API | `http://localhost:5173` |
+| `GEOCODING_BBOX` | limit place search to an area, `min lon,min lat,max lon,max lat` | empty (whole world) |
+| `VALHALLA_URL` | routing server | public OpenStreetMap server |
+| `OPEN_METEO_URL` | weather server | public Open-Meteo |
+
+`frontend/.env`: `VITE_API_URL` is the backend address for a deployed build. Leave it empty in development.
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health/` | health check |
+| GET | `/api/geocode/?q=Dallas` | place search (2–200 characters) |
+| POST | `/api/trips/plan/` | routes, checkpoints with weather and risk, and the recommendation |
+| POST | `/api/trips/heatmap/` | heatmap grid with 49 hourly frames of risk, wind, rain and snow |
+
+Both trip endpoints take the same body:
+
+```json
+{
+  "origin":      { "lat": 32.7767, "lon": -96.797, "label": "Dallas, TX" },
+  "destination": { "lat": 35.4676, "lon": -97.5164, "label": "Oklahoma City, OK" },
+  "departure":   "2026-12-20T08:00:00-06:00",
+  "load_lb":     42000,
+  "interval_miles": 25
+}
+```
+
+Errors come back as `{ "error": "plain message" }`:
+
+- **400** bad input; also has `"fields"`, with a message for each wrong field
+- **422** no truck route
+- **502** a routing or weather service failed
+
+## Tests
+
+```bash
+cd backend && python manage.py test routing     # 111 tests
+cd frontend && npm test                          # 165 tests
+cd frontend && npx tsc -b && npm run lint && npm run build
+```
+
+- **Backend tests** cover every risk boundary and load rule, the recommendation tie-breaks, checkpoint placement and ETAs, weather hour matching, caching, input checks and the API views. Outside services are mocked.
+- **Frontend tests** cover the form, place search (including late replies), the API client's error messages, the map (with a fake MapLibre), the heatmap and slider, the route cards and the whole app flow.
+
+## Third-party services
+
+All are free and need no key. Please respect their usage policies.
+
+- [Photon](https://photon.komoot.io/): place search
+- [Valhalla](https://valhalla1.openstreetmap.de/): truck routing (OpenStreetMap data)
+- [Open-Meteo](https://open-meteo.com/): hourly weather forecasts
+- [OpenFreeMap](https://openfreemap.org/): map tiles
