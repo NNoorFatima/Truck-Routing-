@@ -1,11 +1,14 @@
 """Hourly weather forecasts from the free Open-Meteo API (no key needed)."""
 
+import logging
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 
 import requests
 from django.conf import settings
 from django.core.cache import cache
+
+logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 20
 CACHE_SECONDS = 30 * 60   # forecasts update about every hour
@@ -134,11 +137,15 @@ def _fetch(locations, start, end):
         response = requests.get(settings.OPEN_METEO_URL, params=params, timeout=TIMEOUT_SECONDS)
         data = response.json()
     except (requests.RequestException, ValueError) as exc:
+        logger.warning('Open-Meteo request failed: %r', exc)
         raise WeatherError('Weather forecast is unavailable right now.') from exc
 
+    # The user sees a plain message; the server log keeps the provider's exact words.
     if isinstance(data, dict) and data.get('error'):
+        logger.warning('Open-Meteo refused (HTTP %s): %s', response.status_code, data.get('reason'))
         raise WeatherError(_plain_reason(str(data.get('reason', ''))))
     if not response.ok:
+        logger.warning('Open-Meteo failed: HTTP %s', response.status_code)
         raise WeatherError('Weather forecast is unavailable right now.')
 
     # One location comes back as an object, several as a list.

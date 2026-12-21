@@ -117,8 +117,11 @@ class WeatherAtTests(SimpleTestCase):
     def test_usage_limit_says_to_wait(self, mock_get):
         mock_get.return_value = reply(
             {'error': True, 'reason': 'Minutely API request limit exceeded. Please try again in one minute.'}, 429)
-        with self.assertRaisesMessage(WeatherError, 'Please try again in a minute.'):
+        with self.assertRaisesMessage(WeatherError, 'Please try again in a minute.'), \
+                self.assertLogs('routing.services.weather', 'WARNING') as logs:
             weather_at([(10.0, -100.0, datetime(2027, 6, 2, tzinfo=UTC))])
+        # The exact reason is kept in the server log, to tell which limit was hit.
+        self.assertIn('Minutely API request limit exceeded', logs.output[0])
 
     def test_other_refusals_do_not_blame_the_departure(self, mock_get):
         mock_get.return_value = reply({'error': True, 'reason': 'Latitude must be in range of -90 to 90'}, 400)
