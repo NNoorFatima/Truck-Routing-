@@ -33,9 +33,10 @@ SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', 'dev-only-insecure-key')
 DEBUG = os.getenv('DJANGO_DEBUG', 'true').lower() == 'true'
 
 ALLOWED_HOSTS = [h.strip() for h in os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h.strip()]
-# Render sets this to the service's own address, so it needn't be typed in by hand.
-if os.getenv('RENDER_EXTERNAL_HOSTNAME'):
-    ALLOWED_HOSTS.append(os.environ['RENDER_EXTERNAL_HOSTNAME'])
+# Render and Vercel give the service's own addresses in these, so they needn't be typed in by hand.
+for name in ('RENDER_EXTERNAL_HOSTNAME', 'VERCEL_PROJECT_PRODUCTION_URL', 'VERCEL_BRANCH_URL', 'VERCEL_URL'):
+    if os.getenv(name):
+        ALLOWED_HOSTS.append(os.environ[name])
 
 if not DEBUG:
     if SECRET_KEY == 'dev-only-insecure-key':
