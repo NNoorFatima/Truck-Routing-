@@ -51,6 +51,7 @@ Load rules raise the level:
    - **Wind** uses the forecast hour nearest the ETA.
    - **Rain and snow** are totals for the hour *ending* at each timestamp, so the app uses the hour the truck is driving through.
    - **Rain** = steady rain + showers.
+   - **Snow** is the depth of fresh snow in inches, which is what the table's in/hr means.
 4. **Risk and recommendation:** pure Python in `routing/domain/`, with no HTTP and no Django, so the rules are easy to test.
 5. **Heatmap:** a grid of cells covering 30 miles either side of every route (at most 250 cells; long trips get bigger cells). The backend returns 49 hourly frames (hour 0 to 48) for every cell. The frontend draws the grid once and changes each cell's colour with MapLibre *feature state*, so moving the slider only updates numbers and doesn't redraw shapes. That keeps the slider and playback smooth.
 6. **Caching** (in memory): places for 24 h, routes and shapes for 1 h, forecasts for 30 min. A repeated trip is fast and stays well inside the free usage limits.
@@ -59,6 +60,8 @@ Load rules raise the level:
 
 - **Shared boundaries in the table:** each range starts at its lower number, so 25 mph is Moderate and 0.10 in/hr is Moderate. For rain and snow, "No Travel" says ">", so exactly 1.00 in/hr rain or 3.0 in/hr snow is Severe.
 - **Load rules use "over":** exactly 30,000 lb or 40,000 lb is not raised.
+- **Wind means sustained wind** (10 m wind speed), because the table gives sustained-wind numbers. Gusts are shown in each checkpoint's details but don't change the risk.
+- **No rest stops in ETAs:** the truck is assumed to drive without the breaks US hours-of-service rules require. On trips over about 8 hours of driving, real ETAs would be later.
 - **Missing forecasts:** if the forecast has no wind, rain or snow value for a checkpoint, the checkpoint shows "No data" and its miles are not counted as safe. They rank after real Severe and High miles, so a route can't win just because its weather is unknown.
 - **Time zones:** the browser sends the departure with its UTC offset (e.g. `2026-12-20T08:00:00-06:00`). The server refuses a time without a zone instead of guessing. Weather is matched in UTC, and times are shown in the user's local zone.
 - **Departure window:** from 1 hour ago (so "leave now" still works after filling in the form) up to 7 days ahead, which is about as far as the forecast reaches.
@@ -131,8 +134,10 @@ During development Vite forwards `/api` to the backend, so no extra setup is nee
 
 Both parts run on Vercel's free plan, as two projects from this repo:
 
-- **Backend:** root directory `backend`, Django preset. Set `DJANGO_DEBUG=false`, a real `DJANGO_SECRET_KEY`, and `CORS_ALLOWED_ORIGINS` to the frontend address. Vercel's own addresses are allowed automatically.
+- **Backend:** root directory `backend`, Django preset. Set `DJANGO_DEBUG=false`, a real `DJANGO_SECRET_KEY`, and `CORS_ALLOWED_ORIGINS` to the frontend address. Vercel's own host names are added to `ALLOWED_HOSTS` automatically; CORS still needs the frontend address.
 - **Frontend:** root directory `frontend`, Vite preset. Set `VITE_API_URL` to the backend address. It is read at build time, so redeploy after changing it.
+
+On Vercel each server instance keeps its own in-memory cache, and it is emptied when the instance restarts, so repeated trips are only sometimes served from the cache.
 
 `render.yaml` and `backend/Dockerfile` also work for Render or any container host. On Render's free plan, though, the weather service often refuses requests: its free daily limit is per IP address, and Render's free servers share theirs.
 
@@ -166,8 +171,8 @@ Errors come back as `{ "error": "plain message" }`:
 ## Tests
 
 ```bash
-cd backend && python manage.py test routing     # 111 tests
-cd frontend && npm test                          # 165 tests
+cd backend && python manage.py test routing     # 113 tests
+cd frontend && npm test                          # 168 tests
 cd frontend && npx tsc -b && npm run lint && npm run build
 ```
 

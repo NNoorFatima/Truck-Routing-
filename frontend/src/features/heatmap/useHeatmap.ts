@@ -11,7 +11,7 @@ export type HeatmapState =
   | { status: 'error'; message: string }
 
 /**
- * Loads the corridor forecast for a trip, after the routes are already on screen.
+ * Loads the corridor forecast for a trip, alongside the request for its routes.
  * A new trip cancels the old request, so a stale grid is never shown.
  */
 export function useHeatmap(trip: TripRequest | null): { state: HeatmapState; retry: () => void } {

@@ -80,6 +80,11 @@ class RecommendTests(SimpleTestCase):
             'Beats route 1: shorter travel time (9 h 00 min vs 11 h 00 min).',
         ])
 
+    def test_times_that_show_the_same_minute_tie(self):
+        # 20 s apart: "8 h 00 min vs 8 h 00 min" would read as nonsense.
+        result = recommend([make_score(0, hours=8 + 20 / 3600), make_score(1, hours=8)])
+        self.assertEqual(result.reasons, ['Ties with route 2 on every rule.'])
+
     def test_any_no_travel_ranks_below_routes_without_it(self):
         result = recommend([make_score(0, no_travel=1), make_score(1, severe=200, hours=30)])
         self.assertEqual(result.best_index, 1)
@@ -98,6 +103,12 @@ class RecommendTests(SimpleTestCase):
         result = recommend([make_score(0, severe=4, unknown=12)])
         self.assertEqual(result.reasons, ['Only one route was found.'])
         self.assertEqual(len(result.warnings), 3)
+
+    def test_no_forecast_warning_shows_the_same_miles_as_the_route(self):
+        self.assertIn('12.5 mi of the best route had no forecast and were not scored.',
+                      recommend([make_score(0, unknown=12.5)]).warnings)
+        # Too little to show as a number: no "0 mi" warning.
+        self.assertFalse(any('no forecast' in w for w in recommend([make_score(0, unknown=0.04)]).warnings))
 
     def test_safe_full_set_has_no_warnings(self):
         result = recommend([make_score(i) for i in range(3)])

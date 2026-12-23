@@ -102,7 +102,7 @@ describe('App', () => {
     expect(mapProps.last.focus).toMatchObject({ checkpoint: 2 })
   })
 
-  it('loads the weather layer after the routes and moves the truck with the slider', async () => {
+  it('shows the weather layer and moves the truck with the slider', async () => {
     const user = userEvent.setup()
     render(<App />)
     await planATrip(user)
@@ -115,6 +115,16 @@ describe('App', () => {
     expect(mapProps.last.heatmap.hour).toBe(2)
     expect(mapProps.last.truck[0]).toBeGreaterThan(start[0])
     expect(screen.getByText('Arrive')).toBeInTheDocument()
+  })
+
+  it('asks for the weather layer at the same time as the routes', async () => {
+    vi.mocked(planTrip).mockImplementationOnce(() => new Promise(() => {})) // routes never answer
+    vi.mocked(getHeatmap).mockClear()
+    const user = userEvent.setup()
+    render(<App />)
+    await planATrip(user)
+    expect(getHeatmap).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(getHeatmap).mock.calls[0][0]).toEqual(vi.mocked(planTrip).mock.lastCall![0])
   })
 
   it('edit reopens the form with the entries kept', async () => {
@@ -171,6 +181,22 @@ describe('App errors', () => {
     expect(mapProps.last.hovered).toBeNull()
   })
 
+  it('after a failed search the weather layer goes back to the trip still shown', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await planATrip(user)
+    await screen.findByRole('slider')
+    const shown = vi.mocked(getHeatmap).mock.lastCall![0]
+
+    vi.mocked(planTrip).mockRejectedValueOnce(new ApiError('Busy.', 502))
+    await user.click(screen.getByRole('button', { name: 'Edit trip' }))
+    fireEvent.change(screen.getByLabelText('Load (lb)'), { target: { value: '10000' } })
+    await user.click(screen.getByRole('button', { name: 'Find safest route' }))
+    await screen.findByRole('alert')
+    expect(vi.mocked(getHeatmap).mock.lastCall![0]).toBe(shown)
+    expect(await screen.findByRole('slider')).toBeInTheDocument()
+  })
+
   it('an error can be dismissed', async () => {
     vi.mocked(planTrip).mockRejectedValueOnce(new ApiError('No truck route connects these places.', 422))
     const user = userEvent.setup()
@@ -189,5 +215,15 @@ describe('App errors', () => {
     await planATrip(user)
     expect(await screen.findByText('Departure must be within the next 7 days.')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('a server problem with a field the form has no spot for shows in the banner', async () => {
+    vi.mocked(planTrip).mockRejectedValueOnce(new ApiError('Please check the trip details.', 400, {
+      interval_miles: ['Choose a checkpoint interval of 10, 25 or 50 miles.'],
+    }))
+    const user = userEvent.setup()
+    render(<App />)
+    await planATrip(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a checkpoint interval of 10, 25 or 50 miles.')
   })
 })

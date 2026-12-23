@@ -33,7 +33,9 @@ class TripRequestSerializer(serializers.Serializer):
         'max_value': f'Load cannot be more than {MAX_LOAD_LB:,} lb (the US truck weight limit).',
         'invalid': 'Enter the load in pounds, as a number.',
     })
-    interval_miles = serializers.ChoiceField(choices=ALLOWED_INTERVALS, default=25)
+    interval_miles = serializers.ChoiceField(choices=ALLOWED_INTERVALS, default=25, error_messages={
+        'invalid_choice': 'Choose a checkpoint interval of 10, 25 or 50 miles.',
+    })
 
     def validate_departure(self, value):
         try:

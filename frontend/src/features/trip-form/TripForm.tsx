@@ -5,17 +5,12 @@ import type { IntervalMiles, TripRequest } from '../../types/trip'
 import { localInputToIso, nextQuarterHour, toLocalInputValue } from '../../utils/time'
 import { PlaceInput } from './PlaceInput'
 import {
-  MAX_DAYS_AHEAD, MAX_LOAD_LB, validateTrip, type TripFormErrors, type TripFormField,
+  MAX_DAYS_AHEAD, MAX_LOAD_LB, SERVER_FIELDS, validateTrip, type TripFormErrors, type TripFormField,
   type TripFormValues,
 } from './validation'
 import './trip-form.css'
 
 const INTERVALS: IntervalMiles[] = [10, 25, 50]
-
-// Form field name -> API field name, for showing the server's own messages.
-const SERVER_FIELDS: Record<TripFormField, string> = {
-  origin: 'origin', destination: 'destination', departure: 'departure', load: 'load_lb',
-}
 
 interface Props {
   onSubmit: (trip: TripRequest) => void

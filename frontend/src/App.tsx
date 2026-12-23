@@ -15,6 +15,7 @@ import { RouteCards } from './features/routes/RouteCards'
 import { TripSummary } from './features/routes/TripSummary'
 import './features/routes/routes.css'
 import { TripForm } from './features/trip-form/TripForm'
+import { bannerError } from './features/trip-form/validation'
 import type { PlanResponse, TripRequest } from './types/trip'
 import { HOUR_MS } from './utils/time'
 import './App.css'
@@ -36,7 +37,10 @@ export default function App() {
   const [playing, setPlaying] = useState(false)
   const pending = useRef<AbortController | null>(null)
   const lastTrip = useRef<TripRequest | null>(null) // for "Try again"
-  const { state: heat, retry: retryHeat } = useHeatmap(plan?.trip ?? null)
+  // The heatmap is asked for alongside the routes, not after them, so it is ready sooner.
+  const [heatTrip, setHeatTrip] = useState<TripRequest | null>(null)
+  const shownTrip = useRef<TripRequest | null>(null) // the trip whose routes are on screen
+  const { state: heat, retry: retryHeat } = useHeatmap(heatTrip)
 
   async function handleSubmit(trip: TripRequest) {
     // A new search replaces any that is still running.
@@ -47,10 +51,12 @@ export default function App() {
 
     setBusy(true)
     setError(null)
+    setHeatTrip(trip)
     setHovered(null) // the cards unmount while busy, so their mouse-leave never fires
     setPlaying(false)
     try {
       const result = await planTrip(trip, controller.signal)
+      shownTrip.current = trip
       setPlan(result)
       setSelected(result.recommendation.best_route_index)
       setHovered(null)
@@ -60,12 +66,14 @@ export default function App() {
       setEditing(false)
     } catch (err) {
       if (controller.signal.aborted) return
+      setHeatTrip(shownTrip.current) // keep the heatmap matched to the routes still shown
       setError(err instanceof ApiError ? err : new ApiError('Something went wrong. Please try again.', 0))
     } finally {
       if (pending.current === controller) setBusy(false)
     }
   }
 
+  const banner = bannerError(error)
   const chosen = plan?.routes.find((r) => r.index === selected) ?? null
   const heatData = heat.status === 'ready' ? heat.data : null
 
@@ -106,9 +114,9 @@ export default function App() {
           {plan && !showForm && <TripSummary trip={plan.trip} onEdit={() => setEditing(true)} />}
 
           {/* Field problems show under their fields; only other errors need a banner. */}
-          {error && Object.keys(error.fields).length === 0 && (
+          {banner && (
             <ErrorBanner
-              error={error}
+              error={banner}
               onRetry={() => lastTrip.current && handleSubmit(lastTrip.current)}
               onDismiss={() => setError(null)}
             />

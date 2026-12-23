@@ -1,6 +1,7 @@
 // Checks run in the browser before sending, so mistakes show at once.
 // The limits match the backend (routing/serializers.py); the server still checks everything.
 
+import { ApiError } from '../../api/client'
 import type { IntervalMiles, Place } from '../../types/trip'
 import { localInputToIso } from '../../utils/time'
 
@@ -18,6 +19,24 @@ export interface TripFormValues {
 
 export type TripFormField = 'origin' | 'destination' | 'departure' | 'load'
 export type TripFormErrors = Partial<Record<TripFormField, string>>
+
+// Form field -> API field name, for showing the server's own messages under the fields.
+export const SERVER_FIELDS: Record<TripFormField, string> = {
+  origin: 'origin', destination: 'destination', departure: 'departure', load: 'load_lb',
+}
+
+/**
+ * The part of a server error that needs a banner, or null when every problem shows under a field.
+ * A field the form has no message spot for (e.g. interval_miles) would otherwise go unseen.
+ */
+export function bannerError(error: ApiError | null): ApiError | null {
+  if (!error) return null
+  const fields = Object.keys(error.fields)
+  if (fields.length === 0) return error
+  const shown = Object.values(SERVER_FIELDS)
+  const other = fields.find((field) => !shown.includes(field))
+  return other ? new ApiError(error.fieldMessage(other) ?? error.message, error.status) : null
+}
 
 export function validateTrip(values: TripFormValues, now: Date = new Date()): TripFormErrors {
   const errors: TripFormErrors = {}

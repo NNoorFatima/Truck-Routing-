@@ -38,7 +38,8 @@ class RouteScore:
             # Not in the brief: without this, a route with no forecast would score as perfectly safe.
             round(self.unknown_miles, MILES_DECIMALS),
             round(self.average_risk, SCORE_DECIMALS),
-            self.duration_seconds,
+            # Whole minutes, as shown, so two times that print the same count as a tie.
+            round(self.duration_seconds / 60),
         )
 
     def to_dict(self):
@@ -135,8 +136,8 @@ def _reasons(best, others):
     return reasons
 
 
-def _hours_minutes(seconds):
-    hours, minutes = divmod(round(seconds / 60), 60)
+def _hours_minutes(total_minutes):
+    hours, minutes = divmod(total_minutes, 60)
     return f'{hours} h {minutes:02d} min'
 
 
@@ -147,9 +148,10 @@ def _warnings(best, route_count):
             'Every route has No Travel conditions. Consider a later departure.')
     elif best.severe_miles > 0:
         warnings.append('The best route still has Severe conditions. Drive with care.')
-    if best.unknown_miles > 0:
+    unknown = round(best.unknown_miles, MILES_DECIMALS)
+    if unknown > 0:
         warnings.append(
-            f'{best.unknown_miles:.0f} mi of the best route had no forecast and were not scored.')
+            f'{_miles(unknown)} of the best route had no forecast and were not scored.')
     if route_count < 3:
         warnings.append(f'Only {route_count} route option(s) were found for this trip.')
     return warnings

@@ -67,6 +67,8 @@ class TripValidationTests(SimpleTestCase):
 
     def test_interval_must_be_10_25_or_50(self):
         self.assert_rejected(trip(interval_miles=30), 'interval_miles')
+        self.assertEqual(self.post(trip(interval_miles=30)).json()['fields']['interval_miles'],
+                         ['Choose a checkpoint interval of 10, 25 or 50 miles.'])
 
     def test_departure_needs_a_time_zone(self):
         naive = SOON.replace(tzinfo=None).isoformat()
