@@ -4,6 +4,8 @@ A web app that helps a truck driver pick the safest route. You enter where you s
 
 Built with **React + TypeScript** (Vite, MapLibre GL) and **Django REST Framework**. It uses free, keyless map, routing and weather services, so it runs with no API keys.
 
+**Live demo:** https://truck-routing-pied.vercel.app (API: https://truck-routing-api-two.vercel.app/api/health/)
+
 ## What it does
 
 - **Plan a trip:** search places worldwide, pick a departure time (within the next 7 days), enter the load (0–80,000 lb) and pick a checkpoint spacing of 10, 25 or 50 miles.
@@ -124,6 +126,15 @@ During development Vite forwards `/api` to the backend, so no extra setup is nee
 | `OPEN_METEO_URL` | weather server | public Open-Meteo |
 
 `frontend/.env`: `VITE_API_URL` is the backend address for a deployed build. Leave it empty in development.
+
+## Deployment
+
+Both parts run on Vercel's free plan, as two projects from this repo:
+
+- **Backend:** root directory `backend`, Django preset. Set `DJANGO_DEBUG=false`, a real `DJANGO_SECRET_KEY`, and `CORS_ALLOWED_ORIGINS` to the frontend address. Vercel's own addresses are allowed automatically.
+- **Frontend:** root directory `frontend`, Vite preset. Set `VITE_API_URL` to the backend address. It is read at build time, so redeploy after changing it.
+
+`render.yaml` and `backend/Dockerfile` also work for Render or any container host. On Render's free plan, though, the weather service often refuses requests: its free daily limit is per IP address, and Render's free servers share theirs.
 
 ## API
 
