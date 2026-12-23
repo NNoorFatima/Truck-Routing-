@@ -103,6 +103,9 @@ class RecommendTests(SimpleTestCase):
         result = recommend([make_score(0, severe=4, unknown=12)])
         self.assertEqual(result.reasons, ['Only one route was found.'])
         self.assertEqual(len(result.warnings), 3)
+        self.assertIn('Only 1 route option was found for this trip.', result.warnings)
+        self.assertIn('Only 2 route options were found for this trip.',
+                      recommend([make_score(0), make_score(1)]).warnings)
 
     def test_no_forecast_warning_shows_the_same_miles_as_the_route(self):
         self.assertIn('12.5 mi of the best route had no forecast and were not scored.',

@@ -153,5 +153,6 @@ def _warnings(best, route_count):
         warnings.append(
             f'{_miles(unknown)} of the best route had no forecast and were not scored.')
     if route_count < 3:
-        warnings.append(f'Only {route_count} route option(s) were found for this trip.')
+        options = 'route option was' if route_count == 1 else 'route options were'
+        warnings.append(f'Only {route_count} {options} found for this trip.')
     return warnings

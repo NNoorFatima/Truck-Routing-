@@ -59,7 +59,7 @@ vi.mock('maplibre-gl', () => {
     setLngLat(lngLat: unknown) { this.lngLat = lngLat; return this }
     addTo() { return this }
   }
-  return { Map: FakeMap, Popup: FakePopup, Marker: FakeMarker, NavigationControl: class {} }
+  return { Map: FakeMap, Popup: FakePopup, Marker: FakeMarker, NavigationControl: class {}, setWorkerUrl: vi.fn() }
 })
 
 const routes = [route(0), route(1), route(2)]

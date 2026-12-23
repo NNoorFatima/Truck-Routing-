@@ -45,7 +45,7 @@ Load rules raise the level:
 
 ## How it works
 
-1. **Routes:** the backend asks [Valhalla](https://valhalla.github.io/valhalla/) (public OpenStreetMap server, `truck` costing) for a route plus alternatives, and keeps up to 3.
+1. **Routes:** the backend asks [Valhalla](https://valhalla.github.io/valhalla/) (public OpenStreetMap server, `truck` costing) for a route plus alternatives. Valhalla sometimes returns fewer than 3, so the app then searches once more with less weight on highways and adds routes that are clearly different (more than 2% apart in length). It keeps up to 3, and says so if it still finds fewer.
 2. **Checkpoints and ETAs:** Valhalla gives a time for every maneuver. That time is spread over the road points of each maneuver, so a checkpoint's ETA reflects slow city streets and fast highways, not an average speed. Each checkpoint stands for the road halfway back to the previous one and halfway on to the next. Together they cover the route exactly once, which is how "miles at each level" are counted.
 3. **Weather:** [Open-Meteo](https://open-meteo.com/) hourly forecasts. All checkpoints of all routes go out in batched requests (100 places each). Places are rounded to about 1 km so nearby points share one forecast.
    - **Wind** uses the forecast hour nearest the ETA.
@@ -171,7 +171,7 @@ Errors come back as `{ "error": "plain message" }`:
 ## Tests
 
 ```bash
-cd backend && python manage.py test routing     # 113 tests
+cd backend && python manage.py test routing     # 116 tests
 cd frontend && npm test                          # 168 tests
 cd frontend && npx tsc -b && npm run lint && npm run build
 ```

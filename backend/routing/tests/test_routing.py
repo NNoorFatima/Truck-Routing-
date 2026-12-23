@@ -96,6 +96,41 @@ class GetRoutesTests(SimpleTestCase):
         maneuvers = [{'begin_shape_index': 0, 'end_shape_index': 2, 'time': 100}]
         mock_post.return_value = valhalla_reply(200, {'trip': trip(100, 138, maneuvers)})
         get_routes((30.0, -97.0), (32.0, -97.0))
+        calls = mock_post.call_count  # one route, so a second search for more was made too
+        get_routes((30.0, -97.0), (32.0, -97.0))
+        self.assertEqual(mock_post.call_count, calls)
+
+    def test_tops_up_to_three_routes_with_a_second_search(self, mock_post, _decode):
+        maneuvers = [{'begin_shape_index': 0, 'end_shape_index': 2, 'time': 100}]
+        mock_post.side_effect = [
+            valhalla_reply(200, {'trip': trip(16400, 288.3, maneuvers),
+                                 'alternates': [{'trip': trip(19600, 346.5, maneuvers)}]}),
+            # 287.0 is the same road as 288.3; 331.5 is new and faster than 365.2.
+            valhalla_reply(200, {'trip': trip(25300, 365.2, maneuvers),
+                                 'alternates': [{'trip': trip(15800, 287.0, maneuvers)},
+                                                {'trip': trip(19900, 331.5, maneuvers)}]}),
+        ]
+
+        routes = get_routes((35.2, -101.8), (35.1, -106.7))
+
+        self.assertEqual([r.distance_miles for r in routes], [288.3, 346.5, 331.5])
+        self.assertEqual(mock_post.call_args_list[1].kwargs['json']['costing_options'],
+                         {'truck': {'use_highways': 0.3}})
+
+    def test_three_routes_need_no_second_search(self, mock_post, _decode):
+        maneuvers = [{'begin_shape_index': 0, 'end_shape_index': 2, 'time': 100}]
+        mock_post.return_value = valhalla_reply(200, {
+            'trip': trip(5000, 100, maneuvers),
+            'alternates': [{'trip': trip(4000, 110, maneuvers)}, {'trip': trip(6000, 90, maneuvers)}],
+        })
         get_routes((30.0, -97.0), (32.0, -97.0))
         self.assertEqual(mock_post.call_count, 1)
+
+    def test_a_failed_second_search_keeps_the_routes_found(self, mock_post, _decode):
+        maneuvers = [{'begin_shape_index': 0, 'end_shape_index': 2, 'time': 100}]
+        mock_post.side_effect = [
+            valhalla_reply(200, {'trip': trip(5000, 100, maneuvers)}),
+            requests.ConnectionError(),
+        ]
+        self.assertEqual(len(get_routes((30.0, -97.0), (32.0, -97.0))), 1)
 

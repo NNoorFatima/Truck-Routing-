@@ -13,6 +13,10 @@ from routing.domain.geo import haversine_miles
 TIMEOUT_SECONDS = 30  # long trips can take a while to compute
 CACHE_SECONDS = 60 * 60
 ROUTE_COUNT = 3
+# A second search with less weight on highways, used when the first finds fewer than 3 routes.
+EXTRA_SEARCH = {'truck': {'use_highways': 0.3}}
+# Routes closer than this in length are taken as the same road.
+SAME_ROUTE_SHARE = 0.02
 
 
 class RoutingError(Exception):
@@ -58,8 +62,10 @@ def get_routes(origin, destination):
     # Cache the built routes, not the raw reply, so decoding isn't repeated either.
     routes = cache.get(cache_key)
     if routes is None:
-        data = _fetch(payload)
-        trips = [data['trip']] + [alt['trip'] for alt in data.get('alternates', [])]
+        trips = _trips(_fetch(payload))
+        if len(trips) < ROUTE_COUNT:
+            # Valhalla only sends alternatives it finds different enough, so it can return fewer than 3.
+            trips = _add_distinct(trips, _extra_trips(payload))
         routes = [_build_route(trip) for trip in trips[:ROUTE_COUNT]]
         routes.sort(key=lambda r: r.duration_seconds)
         # Lines and heatmap grids are cached under this key, so it names these exact routes,
@@ -72,6 +78,29 @@ def get_routes(origin, destination):
             route.trip_key = trip_key
         cache.set(cache_key, routes, CACHE_SECONDS)
     return routes
+
+
+def _trips(data):
+    return [data['trip']] + [alt['trip'] for alt in data.get('alternates', [])]
+
+
+def _extra_trips(payload):
+    try:
+        return _trips(_fetch({**payload, 'costing_options': EXTRA_SEARCH}))
+    except RoutingError:
+        return []  # the routes already found are still worth showing
+
+
+def _add_distinct(trips, candidates):
+    """Add candidates, fastest first, that are not the same road as one already kept."""
+    kept = list(trips)
+    for candidate in sorted(candidates, key=lambda t: t['summary']['time']):
+        if len(kept) >= ROUTE_COUNT:
+            break
+        length = candidate['summary']['length']
+        if all(abs(length - t['summary']['length']) > SAME_ROUTE_SHARE * t['summary']['length'] for t in kept):
+            kept.append(candidate)
+    return kept
 
 
 def _fetch(payload):

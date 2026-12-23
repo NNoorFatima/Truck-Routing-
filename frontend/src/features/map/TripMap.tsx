@@ -5,12 +5,16 @@ import type { FeatureCollection, Position } from 'geojson'
 import * as maplibregl from 'maplibre-gl'
 import type { FilterSpecification, GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl'
 import { useEffect, useRef, useState } from 'react'
+// MapLibre looks for its worker next to its own file, which the build doesn't copy: hand it the URL.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 
 import type { HeatmapResponse, Route } from '../../types/trip'
 import { cellSquares, frameAt, HEATMAP_MODES, type HeatmapMode } from '../heatmap/heatmapData'
 import { boundsOf, checkpointPoints, riskSegments, routeLines } from './mapData'
 import { checkpointPopup } from './popup'
 import { RiskLegend } from './RiskLegend'
+
+maplibregl.setWorkerUrl(workerUrl)
 
 // Free vector map from OpenFreeMap: no key, no usage limit. Light, so risk colours stand out.
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/positron'
