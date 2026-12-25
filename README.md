@@ -57,6 +57,29 @@ Load rules raise the level:
 6. **Caching** (in memory): places for 24 h, routes and shapes for 1 h, forecasts for 30 min. A repeated trip is fast and stays well inside the free usage limits.
    If the weather service hits its per-minute limit early in a lookup, the server waits 5 seconds and tries once more (at most once per lookup, so waits never stack up). If it still refuses, the user sees a plain "busy, try again" message with a Try again button. Forecasts already fetched stay cached, so trying again picks up where it stopped.
 
+### Error handling
+
+Every failure ends in a plain message the driver can act on, never a crash or a raw error code. The backend turns each outside service's problem into one sentence (and logs the service's exact reply); the frontend shows it, with a **Try again** button when waiting can help.
+
+| What goes wrong | What the driver sees | Try again? |
+|---|---|---|
+| A form field is missing or wrong | A message under that field, e.g. "Enter the load in pounds." | no, fix the field |
+| Place search (Photon) is down | "Place search is unavailable right now." in the suggestion list | yes |
+| Place search is busy (rate limited) | "Place search is busy right now. Please wait a moment and try again." | yes |
+| Our backend is down or restarting | "The app's server isn't responding. It may be restarting…" | yes |
+| No internet connection | "Can't reach the server. Check your connection and try again." | yes |
+| Routing (Valhalla) is down, or sends a reply the app can't read | "Route search is unavailable right now." | yes |
+| Routing is busy (rate limited) | "The route service is busy right now…" | yes |
+| No road connects the places | "No truck route connects these places. Try points on or near a road." | no |
+| Trip longer than Valhalla allows | "This trip is too long for the route service (about 930 miles…)" | no |
+| Weather (Open-Meteo) hits its per-minute limit | retried once automatically; if it still refuses: "The weather service is busy… try again in a minute." | yes |
+| Weather hits its hourly or daily limit | a message saying when to try again | yes |
+| Weather is down or sends a reply the app can't read | "Weather forecast is unavailable right now." | yes |
+| The heatmap fails | the routes and recommendation still show; only the weather layer reports the problem | yes |
+| An unexpected bug on the server | "Something went wrong on our side. Please try again." (details go to the server log) | yes |
+
+Busy services answer **503** and other service failures **502** (see [API](#api)). Each case has a backend test with the service mocked.
+
 ### Assumptions and edge cases
 
 - **Shared boundaries in the table:** each range starts at its lower number, so 25 mph is Moderate and 0.10 in/hr is Moderate. For rain and snow, "No Travel" says ">", so exactly 1.00 in/hr rain or 3.0 in/hr snow is Severe.
