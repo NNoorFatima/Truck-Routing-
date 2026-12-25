@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 
-import { checkpoint, risk } from '../../test/fixtures'
-import { checkpointPopup } from './popup'
+import { checkpoint, risk, route } from '../../test/fixtures'
+import { checkpointPopup, routePopup } from './popup'
 
 describe('checkpointPopup', () => {
   it('shows mile, ETA, risk and weather', () => {
@@ -35,5 +35,13 @@ describe('checkpointPopup', () => {
     const popup = checkpointPopup(point, false)
     expect(popup.querySelector('img')).toBeNull()
     expect(popup.textContent).toContain('<img src=x onerror=alert(1)>')
+  })
+})
+
+describe('routePopup', () => {
+  it('shows the summary as text, with a dot in the risk colour', () => {
+    const popup = routePopup(route(0))
+    expect(popup.textContent).toBe('Route 1 · Recommended100 mi · 1 h 36 minWorst risk: High')
+    expect(popup.querySelector<HTMLElement>('.route-popup-dot')?.style.background).toBe('rgb(240, 124, 27)')
   })
 })

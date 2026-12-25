@@ -1,4 +1,5 @@
 import { ApiError } from '../api/client'
+import { Icon } from './Icon'
 import './feedback.css'
 
 /** A short heading that says what kind of problem it is, so the message underneath can stay specific. */
@@ -29,7 +30,7 @@ export function ErrorBanner({ error, onRetry, onDismiss }: Props) {
         )}
       </div>
       {onDismiss && (
-        <button type="button" className="error-close" aria-label="Dismiss" onClick={onDismiss}>×</button>
+        <button type="button" className="error-close" aria-label="Dismiss" onClick={onDismiss}><Icon name="close" size={16} /></button>
       )}
     </div>
   )

@@ -3,6 +3,9 @@ import { useId, useState, type FormEvent } from 'react'
 import type { ApiError } from '../../api/client'
 import type { IntervalMiles, TripRequest } from '../../types/trip'
 import { localInputToIso, nextQuarterHour, toLocalInputValue } from '../../utils/time'
+import { Icon } from '../../components/Icon'
+import { DeparturePicker } from './DeparturePicker'
+import { FieldError } from './FieldError'
 import { PlaceInput } from './PlaceInput'
 import {
   MAX_DAYS_AHEAD, MAX_LOAD_LB, SERVER_FIELDS, validateTrip, type TripFormErrors, type TripFormField,
@@ -18,6 +21,14 @@ interface Props {
   serverError?: ApiError | null
 }
 
+function departureLimits() {
+  const now = Date.now()
+  return {
+    min: toLocalInputValue(new Date(now - 60 * 60 * 1000)),
+    max: toLocalInputValue(new Date(now + MAX_DAYS_AHEAD * 24 * 60 * 60 * 1000)),
+  }
+}
+
 export function TripForm({ onSubmit, busy = false, serverError = null }: Props) {
   const ids = { departure: useId(), load: useId(), interval: useId() }
   const [values, setValues] = useState<TripFormValues>(() => ({
@@ -28,14 +39,8 @@ export function TripForm({ onSubmit, busy = false, serverError = null }: Props) 
     interval: 25,
   }))
   const [errors, setErrors] = useState<TripFormErrors>({})
-  // The date picker's limits, worked out once when the form appears.
-  const [limits] = useState(() => {
-    const now = Date.now()
-    return {
-      min: toLocalInputValue(new Date(now - 60 * 60 * 1000)),
-      max: toLocalInputValue(new Date(now + MAX_DAYS_AHEAD * 24 * 60 * 60 * 1000)),
-    }
-  })
+  // The date picker's limits; refreshed each time it opens, so they follow the clock.
+  const [limits, setLimits] = useState(departureLimits)
   const [touched, setTouched] = useState(false)
 
   function update<K extends keyof TripFormValues>(key: K, value: TripFormValues[K]) {
@@ -86,7 +91,7 @@ export function TripForm({ onSubmit, busy = false, serverError = null }: Props) 
           if (touched) setErrors(validateTrip(next))
         }}
       >
-        ⇅
+        <Icon name="swap" size={16} />
       </button>
 
       <PlaceInput
@@ -99,20 +104,19 @@ export function TripForm({ onSubmit, busy = false, serverError = null }: Props) 
 
       <div className="field-row">
         <div className="field">
-          <label htmlFor={ids.departure}>Departure</label>
-          <input
+          {/* Named by aria-labelledby on the picker's button, so the value is read out too. */}
+          <label id={`${ids.departure}-label`}>Departure</label>
+          <DeparturePicker
             id={ids.departure}
-            type="datetime-local"
+            labelId={`${ids.departure}-label`}
+            onOpen={() => setLimits(departureLimits())}
             value={values.departure}
             min={limits.min}
             max={limits.max}
-            onChange={(event) => update('departure', event.target.value)}
-            aria-invalid={message('departure') ? true : undefined}
-            aria-describedby={message('departure') ? `${ids.departure}-error` : undefined}
+            onChange={(value) => update('departure', value)}
+            invalid={Boolean(message('departure'))}
+            describedBy={message('departure') ? `${ids.departure}-error` : undefined}
           />
-          {message('departure') && (
-            <p id={`${ids.departure}-error`} className="field-error">{message('departure')}</p>
-          )}
         </div>
 
         <div className="field">
@@ -130,8 +134,12 @@ export function TripForm({ onSubmit, busy = false, serverError = null }: Props) 
             aria-invalid={message('load') ? true : undefined}
             aria-describedby={message('load') ? `${ids.load}-error` : undefined}
           />
-          {message('load') && <p id={`${ids.load}-error`} className="field-error">{message('load')}</p>}
         </div>
+
+        {/* Errors for this row go below both fields, at full width, so a message
+            doesn't wrap in a narrow column and push the rest of the form around. */}
+        <FieldError id={`${ids.departure}-error`} message={message('departure')} />
+        <FieldError id={`${ids.load}-error`} message={message('load')} />
       </div>
 
       <fieldset className="field interval-picker">

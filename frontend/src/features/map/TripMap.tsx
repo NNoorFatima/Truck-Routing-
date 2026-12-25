@@ -8,10 +8,11 @@ import { useEffect, useRef, useState } from 'react'
 // MapLibre looks for its worker next to its own file, which the build doesn't copy: hand it the URL.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 
+import { TRUCK_SVG } from '../../components/Icon'
 import type { HeatmapResponse, Route } from '../../types/trip'
 import { cellSquares, frameAt, HEATMAP_MODES, type HeatmapMode } from '../heatmap/heatmapData'
 import { boundsOf, checkpointPoints, riskSegments, routeLines } from './mapData'
-import { checkpointPopup } from './popup'
+import { checkpointPopup, routePopup } from './popup'
 import { RiskLegend } from './RiskLegend'
 
 maplibregl.setWorkerUrl(workerUrl)
@@ -20,6 +21,8 @@ maplibregl.setWorkerUrl(workerUrl)
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/positron'
 // Before a trip: the whole world, since trips can start anywhere.
 const WORLD_CENTER: [number, number] = [20, 25]
+// Open-Meteo's free data is CC BY 4.0, so it is credited beside the map data (which the style credits).
+const WEATHER_CREDIT = 'Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>'
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
 
 export interface CheckpointFocus {
@@ -50,6 +53,7 @@ export default function TripMap(props: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const popupRef = useRef<maplibregl.Popup | null>(null)
+  const hoverRef = useRef<{ popup: maplibregl.Popup; index: number | null } | null>(null)
   const markersRef = useRef<maplibregl.Marker[]>([])
   const truckRef = useRef<maplibregl.Marker | null>(null)
   const [ready, setReady] = useState(false)
@@ -71,10 +75,48 @@ export default function TripMap(props: Props) {
       .addTo(map)
   }
 
+  // One popup for route summaries, reused: on each move only its position changes,
+  // and its content only when the pointer reaches a different route.
+  function showRouteSummary(map: MapLibreMap, event: maplibregl.MapLayerMouseEvent) {
+    const index = event.features?.[0]?.properties.index
+    const route = latest.current.routes?.find((r) => r.index === Number(index))
+    // Over a checkpoint dot the dot's own details matter more.
+    const overCheckpoint = map.queryRenderedFeatures(event.point, { layers: ['checkpoints'] }).length > 0
+    if (!route || overCheckpoint) {
+      hideRouteSummary()
+      return
+    }
+    hoverRef.current ??= {
+      popup: new maplibregl.Popup({
+        closeButton: false, closeOnClick: false, offset: 14, maxWidth: 'none', className: 'route-hover-popup',
+      }),
+      index: null,
+    }
+    const hover = hoverRef.current
+    if (hover.index !== route.index) {
+      hover.popup.setDOMContent(routePopup(route))
+      if (hover.index === null) hover.popup.addTo(map)
+      hover.index = route.index
+    }
+    hover.popup.setLngLat(event.lngLat)
+  }
+
+  function hideRouteSummary() {
+    if (hoverRef.current?.index == null) return
+    hoverRef.current.popup.remove()
+    hoverRef.current.index = null
+  }
+
   // Create the map once.
   useEffect(() => {
     if (!container.current) return
-    const map = new maplibregl.Map({ container: container.current, style: MAP_STYLE, center: WORLD_CENTER, zoom: 1.4 })
+    const map = new maplibregl.Map({
+      container: container.current,
+      style: MAP_STYLE,
+      center: WORLD_CENTER,
+      zoom: 1.4,
+      attributionControl: { customAttribution: WEATHER_CREDIT },
+    })
     mapRef.current = map
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
 
@@ -102,11 +144,17 @@ export default function TripMap(props: Props) {
       if (line && line.properties.index !== chosen) onSelectRoute(Number(line.properties.index))
     })
 
+    // Touch screens send a fake mousemove on tap and no mouseleave after, so the summary would stick.
+    const canHover = window.matchMedia?.('(hover: hover)').matches ?? true
     map.on('mousemove', 'route-hit', (event: maplibregl.MapLayerMouseEvent) => {
       const index = event.features?.[0]?.properties.index
       if (index !== undefined && index !== latest.current.hovered) latest.current.onHoverRoute(Number(index))
+      if (canHover) showRouteSummary(map, event)
     })
-    map.on('mouseleave', 'route-hit', () => latest.current.onHoverRoute(null))
+    map.on('mouseleave', 'route-hit', () => {
+      latest.current.onHoverRoute(null)
+      hideRouteSummary()
+    })
 
     for (const layer of ['checkpoints', 'route-hit']) {
       map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer' })
@@ -116,6 +164,7 @@ export default function TripMap(props: Props) {
     return () => {
       map.remove()
       mapRef.current = null
+      hoverRef.current = null
     }
   }, [])
 
@@ -146,6 +195,7 @@ export default function TripMap(props: Props) {
     const map = mapRef.current
     if (!map || !ready) return
     popupRef.current?.remove()
+    hideRouteSummary() // its numbers belong to the old trip
     for (const marker of markersRef.current) marker.remove()
     markersRef.current = []
     const bounds = routes && boundsOf(routes)
@@ -217,7 +267,7 @@ export default function TripMap(props: Props) {
       const element = document.createElement('div')
       element.className = 'truck-marker'
       element.title = 'Where the truck will be at this time'
-      element.textContent = '🚚'
+      element.innerHTML = TRUCK_SVG // fixed markup, no user text
       truckRef.current = new maplibregl.Marker({ element }).setLngLat(truck as [number, number]).addTo(map)
     } else {
       truckRef.current.setLngLat(truck as [number, number])

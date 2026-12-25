@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { Icon } from '../../components/Icon'
 import type { Route } from '../../types/trip'
 import { formatTime } from '../../utils/format'
 import { riskColor } from '../../utils/risk'
@@ -32,7 +33,7 @@ export function CheckpointList({ route, intervalMiles, onFocus }: Props) {
       </div>
 
       {rows.length === 0 ? (
-        <p className="empty-note">Every checkpoint on this route is Low risk. 👍</p>
+        <p className="empty-note"><Icon name="check" size={16} className="ok-icon" /> Every checkpoint on this route is Low risk.</p>
       ) : (
         <ol className="checkpoint-list">
           {rows.map(({ checkpoint, i }) => {

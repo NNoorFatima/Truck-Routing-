@@ -1,18 +1,26 @@
 """Turn place names into coordinates, using the free Photon geocoder (OpenStreetMap data)."""
 
 import hashlib
+import logging
 from dataclasses import asdict, dataclass
 
 import requests
 from django.conf import settings
 from django.core.cache import cache
 
+from . import ProviderError
+
+logger = logging.getLogger(__name__)
+
 PHOTON_URL = 'https://photon.komoot.io/api/'
 TIMEOUT_SECONDS = 5
 CACHE_SECONDS = 60 * 60 * 24  # place coordinates rarely change
 
 
-class GeocodingError(Exception):
+UNAVAILABLE = 'Place search is unavailable right now. Please try again in a moment.'
+
+
+class GeocodingError(ProviderError):
     """The geocoding provider could not be reached or sent a bad reply."""
 
 
@@ -57,10 +65,29 @@ def _fetch(query, limit):
             headers={'User-Agent': 'truck-routing-app'},
             timeout=TIMEOUT_SECONDS,
         )
-        response.raise_for_status()
-        return response.json().get('features', [])
-    except (requests.RequestException, ValueError) as exc:
-        raise GeocodingError('Place search is unavailable right now.') from exc
+    except requests.Timeout as exc:
+        logger.warning('Photon timed out: %r', exc)
+        raise GeocodingError('Place search took too long to answer. Please try again.') from exc
+    except requests.RequestException as exc:
+        logger.warning('Photon request failed: %r', exc)
+        raise GeocodingError(UNAVAILABLE) from exc
+
+    # The user sees a plain message; the server log keeps the provider's exact reply.
+    if response.status_code == 429:
+        logger.warning('Photon rate limit (HTTP 429): %.300s', response.text)
+        raise GeocodingError('Place search is busy right now. Please wait a moment and try again.', busy=True)
+    if not response.ok:
+        logger.warning('Photon failed (HTTP %s): %.300s', response.status_code, response.text)
+        raise GeocodingError(UNAVAILABLE)
+    try:
+        features = response.json()['features']
+    except (ValueError, KeyError, TypeError) as exc:
+        logger.warning('Photon reply not understood: %.300s', response.text)
+        raise GeocodingError(UNAVAILABLE) from exc
+    if not isinstance(features, list):
+        logger.warning('Photon reply not understood: %.300s', response.text)
+        raise GeocodingError(UNAVAILABLE)
+    return features
 
 
 def _parse_features(features):
@@ -69,15 +96,17 @@ def _parse_features(features):
     for feature in features:
         try:
             lon, lat = feature['geometry']['coordinates']
+            lat, lon = float(lat), float(lon)
         except (KeyError, TypeError, ValueError):
             continue  # skip a malformed result instead of failing the whole search
 
-        label = _build_label(feature.get('properties', {}))
+        props = feature.get('properties')
+        label = _build_label(props if isinstance(props, dict) else {})
         # The provider can return a city and its county with the same name; keep one.
         if label in seen:
             continue
         seen.add(label)
-        places.append(Place(label=label, lat=float(lat), lon=float(lon)))
+        places.append(Place(label=label, lat=lat, lon=lon))
     return places
 
 
@@ -90,6 +119,7 @@ def _build_label(props):
     ]
     label = []
     for part in parts:
+        part = str(part) if part else ''
         if part and part not in label:
             label.append(part)
     return ', '.join(label)

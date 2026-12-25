@@ -55,6 +55,7 @@ Load rules raise the level:
 4. **Risk and recommendation:** pure Python in `routing/domain/`, with no HTTP and no Django, so the rules are easy to test.
 5. **Heatmap:** a grid of cells covering 30 miles either side of every route (at most 250 cells; long trips get bigger cells). The backend returns 49 hourly frames (hour 0 to 48) for every cell. The frontend draws the grid once and changes each cell's colour with MapLibre *feature state*, so moving the slider only updates numbers and doesn't redraw shapes. That keeps the slider and playback smooth.
 6. **Caching** (in memory): places for 24 h, routes and shapes for 1 h, forecasts for 30 min. A repeated trip is fast and stays well inside the free usage limits.
+   If the weather service hits its per-minute limit early in a lookup, the server waits 5 seconds and tries once more (at most once per lookup, so waits never stack up). If it still refuses, the user sees a plain "busy, try again" message with a Try again button. Forecasts already fetched stay cached, so trying again picks up where it stopped.
 
 ### Assumptions and edge cases
 
@@ -166,13 +167,14 @@ Errors come back as `{ "error": "plain message" }`:
 
 - **400** bad input; also has `"fields"`, with a message for each wrong field
 - **422** no truck route
-- **502** a routing or weather service failed
+- **502** a place search, routing or weather service failed or sent a reply the app can't read
+- **503** one of those services is busy (it hit its free usage limit); waiting a minute and trying again helps
 
 ## Tests
 
 ```bash
-cd backend && python manage.py test routing     # 116 tests
-cd frontend && npm test                          # 168 tests
+cd backend && python manage.py test routing     # 157 tests
+cd frontend && npm test                          # 183 tests
 cd frontend && npx tsc -b && npm run lint && npm run build
 ```
 
@@ -181,9 +183,26 @@ cd frontend && npx tsc -b && npm run lint && npm run build
 
 ## Third-party services
 
-All are free and need no key. Please respect their usage policies.
+**Online services** (free, no key needed; please respect their usage policies):
 
-- [Photon](https://photon.komoot.io/): place search
-- [Valhalla](https://valhalla1.openstreetmap.de/): truck routing (OpenStreetMap data)
-- [Open-Meteo](https://open-meteo.com/): hourly weather forecasts
-- [OpenFreeMap](https://openfreemap.org/): map tiles
+- [Photon](https://photon.komoot.io/) by Komoot: place search
+- [Valhalla](https://valhalla1.openstreetmap.de/) public server: truck routing, using OpenStreetMap data
+- [Open-Meteo](https://open-meteo.com/): hourly weather forecasts. Free for non-commercial use under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the app credits it as "Weather data by Open-Meteo.com" in the map's corner.
+- [OpenFreeMap](https://openfreemap.org/): map tiles and style. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the ODbL, tiles © OpenMapTiles; both are credited in the map's corner.
+- [Vercel](https://vercel.com/): hosting for the frontend and the backend (free plan)
+
+**Backend libraries** (`backend/requirements.txt`):
+
+- [Django](https://www.djangoproject.com/) and [Django REST Framework](https://www.django-rest-framework.org/): the API
+- [django-cors-headers](https://github.com/adamchainz/django-cors-headers): lets the frontend call the API from another address
+- [Requests](https://requests.readthedocs.io/): calls to the online services
+- [python-dotenv](https://github.com/theskumar/python-dotenv): reads settings from `.env`
+- [Gunicorn](https://gunicorn.org/): web server for container hosts (Render, Docker)
+
+**Frontend libraries** (`frontend/package.json`):
+
+- [React](https://react.dev/) and [TypeScript](https://www.typescriptlang.org/): the user interface
+- [MapLibre GL JS](https://maplibre.org/): the map, route lines and heatmap
+- [Vite](https://vite.dev/): development server and build
+- [Vitest](https://vitest.dev/), [React Testing Library](https://testing-library.com/) and [jsdom](https://github.com/jsdom/jsdom): tests
+- [Oxlint](https://oxc.rs/): linting

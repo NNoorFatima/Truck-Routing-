@@ -107,6 +107,43 @@
   color: var(--text-muted);
 }
 
+/* Route summary shown while hovering a line. It follows the pointer, so it must not catch the mouse itself. */
+.route-hover-popup {
+  pointer-events: none;
+}
+
+.route-hover-popup .maplibregl-popup-content {
+  padding: 8px 12px;
+}
+
+.route-popup {
+  display: grid;
+  gap: 3px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.route-popup-stats {
+  color: var(--text-muted);
+}
+
+.route-popup-risk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.route-popup-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgb(0 0 0 / 0.08);
+}
+
 /* Start and destination pins: teal ring for the start, solid teal with a beige ring for the destination */
 .place-marker {
   width: 18px;

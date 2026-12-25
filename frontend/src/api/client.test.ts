@@ -57,6 +57,14 @@ describe('request', () => {
     })
   })
 
+  // The backend answers 503 when an outside service is only busy (its free usage limit).
+  it('keeps the message of a busy 503 and offers to try again', async () => {
+    fetchMock.mockResolvedValue(reply(503, { error: 'The route service is busy right now. Please try again in a minute.' }))
+    const error = await request('/api/trips/plan/').catch((e: unknown) => e)
+    expect(error).toMatchObject({ status: 503, message: 'The route service is busy right now. Please try again in a minute.' })
+    expect((error as ApiError).retryable).toBe(true)
+  })
+
   it('handles an error page that is not JSON', async () => {
     fetchMock.mockResolvedValue(reply(500, '<html>Internal Server Error</html>'))
     await expect(request('/api/trips/plan/')).rejects.toMatchObject({

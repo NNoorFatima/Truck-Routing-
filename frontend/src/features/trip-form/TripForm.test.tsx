@@ -37,7 +37,7 @@ function setLoad(value: string) {
 describe('TripForm', () => {
   it('starts with sensible defaults', () => {
     render(<TripForm onSubmit={() => {}} />)
-    expect(screen.getByLabelText('Departure')).toHaveValue('2026-12-20T08:15') // next quarter hour
+    expect(screen.getByLabelText('Departure')).toHaveTextContent('Sun, Dec 20, 8:15 AM') // next quarter hour
     expect(screen.getByRole('radio', { name: '25 mi' })).toBeChecked()
   })
 

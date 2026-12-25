@@ -45,11 +45,13 @@ vi.mock('maplibre-gl', () => {
   }
   class FakePopup {
     content: HTMLElement | null = null
+    lngLat: unknown = null
+    options: Record<string, unknown>
     remove = vi.fn()
-    constructor() { fake.popups.push(this) }
-    setLngLat() { return this }
-    setDOMContent(node: HTMLElement) { this.content = node; return this }
-    addTo() { return this }
+    addTo = vi.fn(() => this)
+    setDOMContent = vi.fn((node: HTMLElement) => { this.content = node; return this })
+    constructor(options: Record<string, unknown> = {}) { this.options = options; fake.popups.push(this) }
+    setLngLat(lngLat: unknown) { this.lngLat = lngLat; return this }
   }
   class FakeMarker {
     element: HTMLElement
@@ -145,6 +147,45 @@ describe('TripMap', () => {
     expect(onHoverRoute).toHaveBeenLastCalledWith(1)
     map.emit('mouseleave:route-hit')
     expect(onHoverRoute).toHaveBeenLastCalledWith(null)
+  })
+
+  it('hovering any route line shows its summary in one reused popup', () => {
+    render(<TripMap {...props()} />)
+    const map = loadedMap()
+    const move = (index: number, lng: number) => map.emit('mousemove:route-hit',
+      { point: { x: 1, y: 1 }, lngLat: { lng, lat: 40 }, features: [{ properties: { index } }] })
+
+    move(1, -99.5)
+    expect(fake.popups).toHaveLength(1)
+    const popup = fake.popups[0]
+    expect(popup.content.textContent).toContain('Route 2')
+    expect(popup.content.textContent).toContain('100 mi · 1 h 36 min')
+    expect(popup.content.textContent).toContain('Worst risk: High')
+    expect(popup.lngLat).toEqual({ lng: -99.5, lat: 40 })
+
+    move(1, -99.4) // same route: only moves
+    expect(popup.lngLat).toEqual({ lng: -99.4, lat: 40 })
+    expect(popup.setDOMContent).toHaveBeenCalledTimes(1)
+
+    move(0, -99.3) // the chosen route counts too
+    expect(popup.content.textContent).toContain('Route 1 · Recommended')
+    expect(popup.addTo).toHaveBeenCalledTimes(1)
+    expect(fake.popups).toHaveLength(1)
+
+    map.emit('mouseleave:route-hit')
+    expect(popup.remove).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides the route summary over a checkpoint dot', () => {
+    render(<TripMap {...props()} />)
+    const map = loadedMap()
+    const event = { point: { x: 1, y: 1 }, lngLat: { lng: -99, lat: 40 }, features: [{ properties: { index: 0 } }] }
+    map.emit('mousemove:route-hit', event)
+    const popup = fake.popups[0]
+
+    map.rendered.checkpoints = [{ properties: { route: 0, checkpoint: 2 } }]
+    map.emit('mousemove:route-hit', event)
+    expect(popup.remove).toHaveBeenCalledTimes(1)
   })
 
   it('clicking a checkpoint on the map opens its details', () => {

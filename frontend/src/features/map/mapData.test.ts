@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { route } from '../../test/fixtures'
 import { RISK_COLORS, UNKNOWN_COLOR } from '../../utils/risk'
-import { boundsOf, checkpointPoints, riskSegments, routeLines, truckPosition } from './mapData'
+import { boundsOf, checkpointPoints, riskSegments, routeLines, routeSummary, truckPosition } from './mapData'
 
 describe('routeLines', () => {
   it('turns [lat, lon] into GeoJSON [lon, lat]', () => {
@@ -10,6 +10,21 @@ describe('routeLines', () => {
     expect(lines.features).toHaveLength(2)
     expect(lines.features[1].properties).toEqual({ index: 1, recommended: false })
     expect(lines.features[0].geometry.coordinates[0]).toEqual([-100, 40])
+  })
+})
+
+describe('routeSummary', () => {
+  it('names the route, its length, time and worst risk', () => {
+    expect(routeSummary(route(0))).toEqual({
+      title: 'Route 1 · Recommended', stats: '100 mi · 1 h 36 min', risk: 'Worst risk: High', color: RISK_COLORS.High,
+    })
+    expect(routeSummary(route(2)).title).toBe('Route 3')
+  })
+
+  it('says when there is no forecast', () => {
+    const summary = routeSummary({ ...route(1), worst_level: null })
+    expect(summary.risk).toBe('No forecast')
+    expect(summary.color).toBe(UNKNOWN_COLOR)
   })
 })
 

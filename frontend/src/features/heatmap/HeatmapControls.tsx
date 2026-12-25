@@ -1,5 +1,6 @@
 import { useEffect, useId, type CSSProperties } from 'react'
 
+import { Icon } from '../../components/Icon'
 import { formatTime } from '../../utils/format'
 import { HOUR_MS } from '../../utils/time'
 import { HEATMAP_MODES, startTime, type HeatmapMode } from './heatmapData'
@@ -96,7 +97,7 @@ export function HeatmapControls(props: Props) {
                 onPlayingChange(!playing)
               }}
             >
-              {playing ? '❚❚' : '▶'}
+              <Icon name={playing ? 'pause' : 'play'} size={20} />
             </button>
 
             <div className="slider-wrap">

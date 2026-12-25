@@ -51,7 +51,7 @@ describe('RouteCards', () => {
   it('lists routes best first, with the recommended one marked', () => {
     const { cards } = setup()
     expect(cards.map((c) => within(c).getByText(/^Route \d$/).textContent)).toEqual(['Route 3', 'Route 1', 'Route 2'])
-    expect(cards[0]).toHaveTextContent('★ Recommended')
+    expect(cards[0]).toHaveTextContent('Recommended')
     expect(cards[1]).toHaveTextContent('#2')
   })
 

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 
 import requests
@@ -10,6 +11,10 @@ from django.core.cache import cache
 
 from routing.domain.geo import haversine_miles
 
+from . import ProviderError
+
+logger = logging.getLogger(__name__)
+
 TIMEOUT_SECONDS = 30  # long trips can take a while to compute
 CACHE_SECONDS = 60 * 60
 ROUTE_COUNT = 3
@@ -17,9 +22,10 @@ ROUTE_COUNT = 3
 EXTRA_SEARCH = {'truck': {'use_highways': 0.3}}
 # Routes closer than this in length are taken as the same road.
 SAME_ROUTE_SHARE = 0.02
+UNAVAILABLE = 'Route search is unavailable right now. Please try again in a moment.'
 
 
-class RoutingError(Exception):
+class RoutingError(ProviderError):
     """The routing provider could not be reached or sent a bad reply."""
 
 
@@ -66,7 +72,11 @@ def get_routes(origin, destination):
         if len(trips) < ROUTE_COUNT:
             # Valhalla only sends alternatives it finds different enough, so it can return fewer than 3.
             trips = _add_distinct(trips, _extra_trips(payload))
-        routes = [_build_route(trip) for trip in trips[:ROUTE_COUNT]]
+        try:
+            routes = [_build_route(trip) for trip in trips[:ROUTE_COUNT]]
+        except (KeyError, TypeError, ValueError, IndexError, ZeroDivisionError) as exc:
+            # A reply in an unexpected shape: report it plainly instead of crashing.
+            raise RoutingError(UNAVAILABLE) from exc
         routes.sort(key=lambda r: r.duration_seconds)
         # Lines and heatmap grids are cached under this key, so it names these exact routes,
         # not just the request: new routes for the same trip must not reuse old shapes.
@@ -81,7 +91,23 @@ def get_routes(origin, destination):
 
 
 def _trips(data):
-    return [data['trip']] + [alt['trip'] for alt in data.get('alternates', [])]
+    """The main trip and its alternatives. Alternatives in an odd shape are dropped."""
+    if not _has_summary(data.get('trip')):
+        logger.warning('Valhalla reply has no usable trip: %.300s', json.dumps(data))
+        raise RoutingError(UNAVAILABLE)
+    alternates = data.get('alternates')
+    if not isinstance(alternates, list):
+        alternates = []
+    return [data['trip']] + [
+        alt['trip'] for alt in alternates if isinstance(alt, dict) and _has_summary(alt.get('trip'))
+    ]
+
+
+def _has_summary(trip):
+    try:
+        return all(isinstance(trip['summary'][key], (int, float)) for key in ('time', 'length'))
+    except (KeyError, TypeError):
+        return False
 
 
 def _extra_trips(payload):
@@ -111,19 +137,33 @@ def _fetch(payload):
             headers={'User-Agent': 'truck-routing-app'},
             timeout=TIMEOUT_SECONDS,
         )
+    except requests.Timeout as exc:
+        logger.warning('Valhalla timed out: %r', exc)
+        raise RoutingError('The route service took too long to answer. Please try again.') from exc
+    except requests.RequestException as exc:
+        logger.warning('Valhalla request failed: %r', exc)
+        raise RoutingError(UNAVAILABLE) from exc
+
+    # The user sees a plain message; the server log keeps the provider's exact reply.
+    if response.status_code == 429:
+        logger.warning('Valhalla rate limit (HTTP 429): %.300s', response.text)
+        raise RoutingError('The route service is busy right now. Please try again in a minute.', busy=True)
+    try:
         data = response.json()
-    except (requests.RequestException, ValueError) as exc:
-        raise RoutingError('Route search is unavailable right now.') from exc
+    except ValueError:
+        data = None  # e.g. an HTML error page
 
     # Valhalla answers 400 with a message when the places can't be connected.
-    if response.status_code == 400 and 'error' in data:
-        if 'max distance' in data['error'].lower():
+    if response.status_code == 400 and isinstance(data, dict) and data.get('error'):
+        logger.info('Valhalla found no route: %.300s', data['error'])
+        if 'max distance' in str(data['error']).lower():
             raise NoRouteFound(
                 'This trip is too long for the route service (about 930 miles in a '
                 'straight line at most). Try a closer destination.')
         raise NoRouteFound('No truck route connects these places. Try points on or near a road.')
-    if not response.ok or 'trip' not in data:
-        raise RoutingError('Route search is unavailable right now.')
+    if not response.ok or not isinstance(data, dict):
+        logger.warning('Valhalla failed (HTTP %s): %.300s', response.status_code, response.text)
+        raise RoutingError(UNAVAILABLE)
     return data
 
 

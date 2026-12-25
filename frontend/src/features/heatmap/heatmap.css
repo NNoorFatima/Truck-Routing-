@@ -111,6 +111,9 @@
 }
 
 .play-button {
+  display: grid;
+  place-items: center;
+  padding: 0;
   flex: none;
   width: 36px;
   height: 36px;

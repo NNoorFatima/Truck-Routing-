@@ -4,6 +4,7 @@ import { ApiError } from '../../api/client'
 import { searchPlaces } from '../../api/trips'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import type { Place } from '../../types/trip'
+import { FieldError } from './FieldError'
 
 const MIN_CHARS = 2
 const DEBOUNCE_MS = 300
@@ -170,7 +171,7 @@ export function PlaceInput({ label, value, onChange, error, placeholder }: Props
         </ul>
       )}
 
-      {error && <p id={`${id}-error`} className="field-error">{error}</p>}
+      <FieldError id={`${id}-error`} message={error} />
     </div>
   )
 }

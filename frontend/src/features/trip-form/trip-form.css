@@ -24,7 +24,7 @@
 
 .field input[type='text'],
 .field input[type='number'],
-.field input[type='datetime-local'] {
+.picker-trigger {
   width: 100%;
   height: 40px;
   padding: 0 12px;
@@ -35,20 +35,50 @@
   font: inherit;
 }
 
-.field input:focus-visible {
+.field input:focus-visible,
+.picker-trigger:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
   border-color: var(--focus);
 }
 
-.field input[aria-invalid='true'] {
+.field input[aria-invalid='true'],
+.picker-trigger[aria-invalid='true'] {
   border-color: var(--danger);
 }
 
 .field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
   margin: 0;
   font-size: 13px;
+  line-height: 1.35;
   color: var(--danger);
+  animation: field-error-in 160ms ease-out;
+}
+
+.field-error .icon {
+  margin-top: 1px; /* level with the first line of text */
+}
+
+/* The departure/load row's errors span both columns. */
+.field-row > .field-error {
+  grid-column: 1 / -1;
+  margin-top: -6px; /* close to the fields above, like a message under a single field */
+}
+
+@keyframes field-error-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .field-error {
+    animation: none;
+  }
 }
 
 .field-row {
@@ -98,6 +128,9 @@
 
 /* Swap origin and destination: sits between the two place fields */
 .swap-button {
+  display: grid;
+  place-items: center;
+  padding: 0;
   justify-self: end;
   margin: -10px 4px -10px 0;
   width: 30px;
@@ -178,4 +211,202 @@
 .primary-button:disabled {
   opacity: 0.7;
   cursor: progress;
+}
+
+/* Departure picker: our own calendar and times, since the browser's popup can't be styled */
+.departure-picker {
+  position: relative;
+}
+
+.picker-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.picker-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.picker-trigger svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.picker-trigger:hover {
+  border-color: var(--accent);
+}
+
+.picker-panel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: auto 104px;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.picker-nav {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--brand);
+  cursor: pointer;
+}
+
+.picker-nav:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.picker-nav:disabled {
+  color: var(--border);
+  cursor: default;
+}
+
+.picker-note {
+  max-width: 222px;
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.picker-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--brand);
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 30px);
+  gap: 2px;
+}
+
+.picker-weekday {
+  display: grid;
+  place-items: center;
+  height: 22px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.picker-day {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.picker-day:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.picker-day.today {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.picker-day.selected {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+.picker-day.other-month:not(:disabled) {
+  color: var(--text-muted);
+}
+
+.picker-day:disabled {
+  color: var(--text-muted);
+  opacity: 0.35;
+  cursor: default;
+}
+
+.picker-times {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  /* Take the calendar's height instead of setting it: the list scrolls, so no empty space is left under the calendar. */
+  height: 0;
+  min-height: 100%;
+  overflow-y: auto;
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+}
+
+.picker-time {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker-time:hover {
+  background: var(--accent-soft);
+}
+
+.picker-time.selected {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+/* Narrow phones: times go under the calendar, so the panel fits the screen. */
+@media (max-width: 420px) {
+  .picker-panel {
+    grid-template-columns: 1fr;
+    max-width: calc(100vw - 32px);
+  }
+
+  .picker-times {
+    grid-template-columns: repeat(3, 1fr);
+    height: auto;
+    min-height: 0;
+    max-height: 140px;
+    padding: 8px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
+.picker-day:focus-visible,
+.picker-time:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }

@@ -1,9 +1,10 @@
 // The box shown when a checkpoint is clicked. Built with text nodes, never HTML strings,
 // so nothing from the server can be run as markup.
 
-import type { Checkpoint } from '../../types/trip'
+import type { Checkpoint, Route } from '../../types/trip'
 import { formatTime } from '../../utils/format'
 import { riskColor } from '../../utils/risk'
+import { routeSummary } from './mapData'
 
 function el(tag: string, className: string, text?: string): HTMLElement {
   const node = document.createElement(tag)
@@ -44,5 +45,16 @@ export function checkpointPopup(checkpoint: Checkpoint, isLast: boolean): HTMLEl
 
   root.append(el('p', 'popup-note',
     `Covers miles ${Math.round(checkpoint.covers_from_mile)}–${Math.round(checkpoint.covers_to_mile)}`))
+  return root
+}
+
+export function routePopup(route: Route): HTMLElement {
+  const { title, stats, risk, color } = routeSummary(route)
+  const root = el('div', 'route-popup')
+  const riskLine = el('div', 'route-popup-risk')
+  const dot = el('span', 'route-popup-dot')
+  dot.style.background = color
+  riskLine.append(dot, risk)
+  root.append(el('strong', 'popup-title', title), el('div', 'route-popup-stats', stats), riskLine)
   return root
 }

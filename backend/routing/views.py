@@ -56,7 +56,7 @@ def geocode(request):
     try:
         places = search_places(query)
     except GeocodingError as exc:
-        return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response({'error': str(exc)}, status=_provider_status(exc))
 
     return Response({'results': [p.to_dict() for p in places]})
 
@@ -99,7 +99,7 @@ def trip_heatmap(request):
     try:
         series = hourly_weather(corridor.cells, trip['departure'], HEATMAP_HOURS)
     except WeatherError as exc:
-        return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response({'error': str(exc)}, status=_provider_status(exc))
 
     # Weather is stored by UTC hour, so label hours in UTC too (some zones are on the half hour).
     start = trip['departure'].astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
@@ -136,7 +136,7 @@ def _find_routes(trip):
     except NoRouteFound as exc:
         raise TripError(str(exc), status.HTTP_422_UNPROCESSABLE_ENTITY)
     except RoutingError as exc:
-        raise TripError(str(exc), status.HTTP_502_BAD_GATEWAY)
+        raise TripError(str(exc), _provider_status(exc))
 
 
 def _checkpoint_weather(checkpoints):
@@ -145,8 +145,13 @@ def _checkpoint_weather(checkpoints):
     try:
         samples = iter(weather_at(stops))
     except WeatherError as exc:
-        raise TripError(str(exc), status.HTTP_502_BAD_GATEWAY)
+        raise TripError(str(exc), _provider_status(exc))
     return [[next(samples) for _ in route_cps] for route_cps in checkpoints]
+
+
+def _provider_status(exc):
+    # 503 tells the frontend the service is only busy (usage limits), so trying again later helps.
+    return status.HTTP_503_SERVICE_UNAVAILABLE if exc.busy else status.HTTP_502_BAD_GATEWAY
 
 
 def _trip_dict(trip):

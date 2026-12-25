@@ -1,3 +1,4 @@
+import { Icon } from '../../components/Icon'
 import type { PlanResponse, RiskLevel, Route } from '../../types/trip'
 import { formatDuration, formatMiles, formatTime } from '../../utils/format'
 import { riskColor } from '../../utils/risk'
@@ -45,7 +46,7 @@ export function RouteCards({ plan, selected, hovered, onSelect, onHover }: Props
               <span className="route-card-head">
                 <span className="route-name">Route {route.index + 1}</span>
                 {route.recommended ? (
-                  <span className="badge recommended-badge">★ Recommended</span>
+                  <span className="badge recommended-badge"><Icon name="star" size={13} /> Recommended</span>
                 ) : (
                   <span className="badge rank-badge">#{rank + 1}</span>
                 )}

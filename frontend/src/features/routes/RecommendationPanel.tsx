@@ -1,3 +1,4 @@
+import { Icon } from '../../components/Icon'
 import type { PlanResponse } from '../../types/trip'
 
 /** The answer first: which route, why it won, and anything to watch out for. */
@@ -15,7 +16,7 @@ export function RecommendationPanel({ plan }: { plan: PlanResponse }) {
       )}
       {warnings.length > 0 && (
         <ul className="warnings" role="alert">
-          {warnings.map((warning) => <li key={warning}>{warning}</li>)}
+          {warnings.map((warning) => <li key={warning}><Icon name="warning" size={15} />{warning}</li>)}
         </ul>
       )}
     </section>

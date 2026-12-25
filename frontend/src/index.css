@@ -86,3 +86,9 @@ button {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Line icons sit centred on the text beside them. */
+.icon {
+  flex: none;
+  vertical-align: middle;
+}

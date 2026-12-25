@@ -3,6 +3,7 @@
 import type { Feature, FeatureCollection, LineString, Point, Position } from 'geojson'
 
 import type { Checkpoint, RiskLevel, Route } from '../../types/trip'
+import { formatDuration, formatMiles } from '../../utils/format'
 import { riskColor } from '../../utils/risk'
 
 type LatLon = [lat: number, lon: number]
@@ -45,6 +46,23 @@ export function routeLines(routes: Route[]): FeatureCollection<LineString, Route
       properties: { index: route.index, recommended: route.recommended },
       geometry: { type: 'LineString', coordinates: route.geometry.map(toPosition) },
     })),
+  }
+}
+
+export interface RouteSummary {
+  title: string
+  stats: string
+  risk: string
+  color: string
+}
+
+/** The words shown when hovering a route line, matching its card in the list. */
+export function routeSummary(route: Route): RouteSummary {
+  return {
+    title: `Route ${route.index + 1}${route.recommended ? ' · Recommended' : ''}`,
+    stats: `${formatMiles(route.distance_miles)} · ${formatDuration(route.duration_hours)}`,
+    risk: route.worst_level ? `Worst risk: ${route.worst_level}` : 'No forecast',
+    color: riskColor(route.worst_level),
   }
 }
 

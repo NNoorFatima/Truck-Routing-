@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
@@ -114,14 +115,35 @@ class WeatherAtTests(SimpleTestCase):
         with self.assertRaisesMessage(WeatherError, 'No weather forecast is available for this departure time.'):
             weather_at([(32.78, -96.80, datetime(2027, 6, 1, tzinfo=UTC))])
 
-    def test_usage_limit_says_to_wait(self, mock_get):
+    @patch('routing.services.weather.time.sleep')
+    def test_usage_limit_says_to_wait_after_one_retry(self, sleep, mock_get):
         mock_get.return_value = reply(
             {'error': True, 'reason': 'Minutely API request limit exceeded. Please try again in one minute.'}, 429)
         with self.assertRaisesMessage(WeatherError, 'Please try again in a minute.'), \
                 self.assertLogs('routing.services.weather', 'WARNING') as logs:
             weather_at([(10.0, -100.0, datetime(2027, 6, 2, tzinfo=UTC))])
+        self.assertEqual(mock_get.call_count, 2)
+        sleep.assert_called_once()
         # The exact reason is kept in the server log, to tell which limit was hit.
-        self.assertIn('Minutely API request limit exceeded', logs.output[0])
+        self.assertIn('Minutely API request limit exceeded', logs.output[-1])
+
+    @patch('routing.services.weather.time.sleep')
+    def test_minute_limit_retry_that_works_gives_the_forecast(self, sleep, mock_get):
+        limit = reply({'error': True, 'reason': 'Minutely API request limit exceeded.'}, 429)
+        mock_get.side_effect = [limit, reply(hourly(0, [(10, 12, 0, 0, 0)] * 24))]
+        with self.assertLogs('routing.services.weather', 'WARNING'):
+            [weather] = weather_at([(32.78, -96.80, datetime(2026, 12, 18, 5, tzinfo=UTC))])
+        self.assertEqual(weather.wind_mph, 10)
+        self.assertEqual(mock_get.call_count, 2)
+
+    @patch('routing.services.weather.time.sleep')
+    def test_daily_limit_is_not_retried(self, sleep, mock_get):
+        mock_get.return_value = reply({'error': True, 'reason': 'Daily API request limit exceeded.'}, 429)
+        with self.assertRaisesMessage(WeatherError, 'free daily limit has been reached'), \
+                self.assertLogs('routing.services.weather', 'WARNING'):
+            weather_at([(10.0, -101.0, datetime(2027, 6, 2, tzinfo=UTC))])
+        self.assertEqual(mock_get.call_count, 1)
+        sleep.assert_not_called()
 
     def test_other_refusals_do_not_blame_the_departure(self, mock_get):
         mock_get.return_value = reply({'error': True, 'reason': 'Latitude must be in range of -90 to 90'}, 400)
@@ -132,6 +154,20 @@ class WeatherAtTests(SimpleTestCase):
         mock_get.side_effect = requests.Timeout()
         with self.assertRaises(WeatherError):
             weather_at([(32.78, -96.80, datetime(2026, 12, 18, tzinfo=UTC))])
+
+    def test_reply_in_an_unexpected_shape_is_explained(self, mock_get):
+        mock_get.return_value = reply({'latitude': 32.78})  # no 'hourly' block
+        with self.assertLogs('routing.services.weather', 'WARNING'):
+            with self.assertRaisesMessage(WeatherError, 'Weather forecast is unavailable right now.'):
+                weather_at([(32.78, -96.80, datetime(2026, 12, 18, tzinfo=UTC))])
+
+    def test_fewer_forecasts_than_places_is_explained(self, mock_get):
+        mock_get.return_value = reply([hourly(0, [(10, 12, 0, 0, 0)])])  # one forecast for two places
+        stops = [(32.78, -96.80, datetime(2026, 12, 18, tzinfo=UTC)),
+                 (35.00, -100.00, datetime(2026, 12, 18, tzinfo=UTC))]
+        with self.assertLogs('routing.services.weather', 'WARNING'):
+            with self.assertRaises(WeatherError):
+                weather_at(stops)
 
     def test_no_stops_makes_no_request(self, mock_get):
         self.assertEqual(weather_at([]), [])
@@ -167,3 +203,108 @@ class HourlyWeatherTests(SimpleTestCase):
         ])
         series = hourly_weather([(40.0, -90.0), (30.0, -95.0)], datetime(2026, 12, 18, 14, tzinfo=UTC), 0)
         self.assertEqual([s[0].wind_mph for s in series], [50, 10])
+
+
+def http_reply(status_code, body):
+    """A provider reply. A str body is sent as is (not JSON), anything else as JSON."""
+    response = Mock(status_code=status_code, ok=status_code < 400)
+    response.text = body if isinstance(body, str) else json.dumps(body)
+    response.json.side_effect = lambda: json.loads(response.text)
+    return response
+
+
+MINUTE_LIMIT = {'error': True, 'reason': 'Minutely API request limit exceeded. Please try again in one minute.'}
+
+
+@patch('routing.services.weather.time.sleep')
+@patch('routing.services.weather.requests.get')
+class OpenMeteoFailureTests(SimpleTestCase):
+    """Every way Open-Meteo can fail gives a plain message, never a crash."""
+
+    def setUp(self):
+        cache.clear()
+
+    def lookup(self, stops=None):
+        stops = stops or [(32.78, -96.80, datetime(2026, 12, 18, tzinfo=UTC))]
+        with self.assertLogs('routing.services.weather', 'WARNING') as logs:
+            with self.assertRaises(WeatherError) as caught:
+                weather_at(stops)
+        return caught.exception, '\n'.join(logs.output)
+
+    def test_timeout_says_it_took_too_long(self, mock_get, _sleep):
+        mock_get.side_effect = requests.Timeout()
+        error, _ = self.lookup()
+        self.assertEqual(str(error), 'The weather service took too long to answer. Please try again.')
+
+    def test_rate_limit_without_json_body_says_busy(self, mock_get, _sleep):
+        mock_get.return_value = http_reply(429, '<html>Too Many Requests</html>')
+        error, logs = self.lookup()
+        self.assertIn('The weather service is busy', str(error))
+        self.assertTrue(error.busy)
+        self.assertIn('Too Many Requests', logs)
+
+    def test_limit_refusals_are_busy_other_refusals_are_not(self, mock_get, _sleep):
+        mock_get.return_value = http_reply(429, {'error': True, 'reason': 'Daily API request limit exceeded.'})
+        self.assertTrue(self.lookup()[0].busy)
+        mock_get.return_value = http_reply(400, {'error': True, 'reason': 'Latitude must be in range'})
+        self.assertFalse(self.lookup()[0].busy)
+
+    def test_server_error_with_html_body(self, mock_get, _sleep):
+        mock_get.return_value = http_reply(502, '<html>Bad Gateway</html>')
+        error, logs = self.lookup()
+        self.assertEqual(str(error), 'Weather forecast is unavailable right now.')
+        self.assertFalse(error.busy)
+        self.assertIn('Bad Gateway', logs)
+
+    def test_client_error_without_body(self, mock_get, _sleep):
+        mock_get.return_value = http_reply(404, '')
+        error, _ = self.lookup()
+        self.assertEqual(str(error), 'Weather forecast is unavailable right now.')
+
+    def test_ok_status_but_not_json(self, mock_get, _sleep):
+        mock_get.return_value = http_reply(200, '<html>maintenance</html>')
+        error, _ = self.lookup()
+        self.assertEqual(str(error), 'Weather forecast is unavailable right now.')
+
+    def test_json_in_unexpected_shape(self, mock_get, _sleep):
+        for body in (None, 'null', [None], {'hourly': None}, {'hourly': {'time': ['2026-12-18T00:00']}}):
+            with self.subTest(body=body):
+                mock_get.return_value = http_reply(200, body)
+                self.lookup()
+
+    def test_only_one_retry_for_the_whole_lookup(self, mock_get, sleep):
+        # 150 places make two batches; both hit the minute limit, but only the first waits.
+        mock_get.return_value = http_reply(429, MINUTE_LIMIT)
+        stops = [(10.0 + i / 10, -100.0, datetime(2026, 12, 18, tzinfo=UTC)) for i in range(150)]
+        error, _ = self.lookup(stops)
+        self.assertTrue(error.busy)
+        self.assertEqual(sleep.call_count, 1)
+        self.assertEqual(mock_get.call_count, 2)  # the first batch and its one retry; it stops there
+
+    def test_later_batch_gets_the_one_retry_if_early_enough(self, mock_get, sleep):
+        ok = reply([hourly(0, [(10, 12, 0, 0, 0)] * 24)] * 100)
+        last = reply([hourly(0, [(10, 12, 0, 0, 0)] * 24)] * 50)
+        mock_get.side_effect = [ok, http_reply(429, MINUTE_LIMIT), last]
+        stops = [(10.0 + i / 10, -100.0, datetime(2026, 12, 18, tzinfo=UTC)) for i in range(150)]
+        with self.assertLogs('routing.services.weather', 'WARNING'):
+            samples = weather_at(stops)
+        self.assertEqual(len(samples), 150)
+        self.assertEqual(sleep.call_count, 1)
+
+    def test_no_retry_once_the_lookup_has_taken_too_long(self, mock_get, sleep):
+        mock_get.return_value = http_reply(429, MINUTE_LIMIT)
+        # The clock says 11 s have passed by the time the refusal arrives.
+        with patch('routing.services.weather.time.monotonic', side_effect=[0.0, 11.0]):
+            error, _ = self.lookup()
+        self.assertIn('Please try again in a minute.', str(error))
+        sleep.assert_not_called()
+        self.assertEqual(mock_get.call_count, 1)
+
+    def test_earlier_batches_stay_cached_for_try_again(self, mock_get, _sleep):
+        ok = reply([hourly(0, [(10, 12, 0, 0, 0)] * 24)] * 100)
+        mock_get.side_effect = [ok, http_reply(429, MINUTE_LIMIT), http_reply(429, MINUTE_LIMIT)]
+        stops = [(10.0 + i / 10, -100.0, datetime(2026, 12, 18, tzinfo=UTC)) for i in range(150)]
+        self.lookup(stops)
+        mock_get.side_effect = [reply([hourly(0, [(10, 12, 0, 0, 0)] * 24)] * 50)]
+        self.assertEqual(len(weather_at(stops)), 150)
+        self.assertEqual(len(mock_get.call_args.kwargs['params']['latitude'].split(',')), 50)

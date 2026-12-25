@@ -132,6 +132,36 @@ class ProviderFailureTests(SimpleTestCase):
         self.assertEqual(response.json(), {'error': 'Weather forecast is unavailable right now.'})
 
 
+    @patch('routing.views.get_routes')
+    def test_busy_routing_is_503_with_the_message(self, get_routes):
+        get_routes.side_effect = RoutingError('The route service is busy.', busy=True)
+        for url in ('/api/trips/plan/', '/api/trips/heatmap/'):
+            response = self.post(url)
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json(), {'error': 'The route service is busy.'})
+
+    @patch('routing.views.hourly_weather')
+    @patch('routing.views.weather_at')
+    @patch('routing.views.get_routes')
+    def test_busy_weather_is_503_with_the_message(self, get_routes, weather_at, hourly_weather):
+        from routing.tests.test_checkpoints import straight_route
+        get_routes.return_value = [straight_route(120, [0.2])]
+        weather_at.side_effect = hourly_weather.side_effect = WeatherError('The weather service is busy.', busy=True)
+        for url in ('/api/trips/plan/', '/api/trips/heatmap/'):
+            response = self.post(url)
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json(), {'error': 'The weather service is busy.'})
+
+
+class UnexpectedErrorTests(SimpleTestCase):
+    @patch('routing.views.get_routes', side_effect=RuntimeError('a bug'))
+    def test_a_crash_still_answers_in_the_usual_shape(self, _):
+        with self.assertLogs('routing.exceptions', 'ERROR'):
+            response = self.client.post('/api/trips/plan/', trip(), content_type='application/json')
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json(), {'error': 'Something went wrong on our side. Please try again.'})
+
+
 @patch('routing.views.get_routes', side_effect=NoRouteFound('stop here'))
 class CorsTests(SimpleTestCase):
     def test_frontend_origin_is_allowed(self, _):

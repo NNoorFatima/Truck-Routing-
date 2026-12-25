@@ -1,6 +1,6 @@
 // Display helpers. US formats throughout: the app uses miles, mph and pounds.
 
-const LOCALE = 'en-US'
+export const LOCALE = 'en-US'
 
 const timeFormat = new Intl.DateTimeFormat(LOCALE, {
   weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
